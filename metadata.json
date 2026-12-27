@@ -1,0 +1,6 @@
+{
+  "name": "Knightline",
+  "description": "Mobile-first AI chess coaching app with interactive move analysis, adaptive bot matches, pass-and-play, and live online rooms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

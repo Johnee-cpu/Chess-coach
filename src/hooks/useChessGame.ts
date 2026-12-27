@@ -1,0 +1,1232 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js';
+import { classifyMove, createEvaluator, formatScore, type ChessEvaluator } from '../engine/evaluator';
+import type {
+  ChatMessage,
+  CoachInsight,
+  EngineLine,
+  GameMode,
+  GameOverInfo,
+  MoveRecord,
+  OnlineRoomState,
+  PendingPromotion,
+  PlayerColor,
+} from '../types/chess';
+import { playChessSound } from '../utils/chessHelpers';
+
+const INITIAL_FEN = new Chess().fen();
+
+const INITIAL_ROOM_STATE: OnlineRoomState = {
+  status: 'idle',
+  roomCode: null,
+  assignedColor: null,
+  whiteConnected: false,
+  blackConnected: false,
+  spectatorCount: 0,
+  error: null,
+  resignedBy: null,
+};
+
+function getOrCreateClientId(): string {
+  try {
+    const existing = localStorage.getItem('knightline_client_id');
+    if (existing && existing.length >= 4) return existing;
+    const created = `kl_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+    localStorage.setItem('knightline_client_id', created);
+    return created;
+  } catch {
+    return `kl_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+function getGameOverInfo(game: Chess, resignedBy: PlayerColor | null): GameOverInfo | null {
+  if (resignedBy) {
+    const winner: PlayerColor = resignedBy === 'w' ? 'b' : 'w';
+    return {
+      title: `${winner === 'w' ? 'White' : 'Black'} wins`,
+      reason: `${resignedBy === 'w' ? 'White' : 'Black'} resigned.`,
+      winner,
+    };
+  }
+  if (!game.isGameOver()) return null;
+  if (game.isCheckmate()) {
+    const winner: PlayerColor = game.turn() === 'w' ? 'b' : 'w';
+    return {
+      title: `Checkmate — ${winner === 'w' ? 'White' : 'Black'} wins`,
+      reason: `${game.turn() === 'w' ? 'White' : 'Black'} king has no escape.`,
+      winner,
+    };
+  }
+  if (game.isStalemate()) {
+    return { title: 'Draw by stalemate', reason: 'No legal moves remain.', winner: 'draw' };
+  }
+  if (game.isThreefoldRepetition()) {
+    return { title: 'Draw by repetition', reason: 'Position repeated three times.', winner: 'draw' };
+  }
+  if (game.isInsufficientMaterial()) {
+    return { title: 'Draw', reason: 'Insufficient material to checkmate.', winner: 'draw' };
+  }
+  return { title: 'Draw', reason: 'Game ended by the 50-move rule.', winner: 'draw' };
+}
+
+function buildLineSnapshots(baseFen: string, pvUci: string[]): { fen: string; from: string; to: string; san: string }[] {
+  const snapshots: { fen: string; from: string; to: string; san: string }[] = [];
+  if (!pvUci.length) return snapshots;
+  try {
+    const sim = new Chess(baseFen);
+    for (const uci of pvUci) {
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const promotion = uci.length > 4 ? uci[4] : undefined;
+      const moved = sim.move({ from, to, promotion });
+      if (!moved) break;
+      snapshots.push({ fen: sim.fen(), from: moved.from, to: moved.to, san: moved.san });
+    }
+  } catch {
+    return snapshots;
+  }
+  return snapshots;
+}
+
+export function useChessGame() {
+  const evaluatorRef = useRef<ChessEvaluator | null>(null);
+  if (!evaluatorRef.current) {
+    evaluatorRef.current = createEvaluator();
+  }
+
+  const gameRef = useRef<Chess>(new Chess());
+  const wsRef = useRef<WebSocket | null>(null);
+  const clientIdRef = useRef<string>(getOrCreateClientId());
+  const botTimerRef = useRef<number | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+  const evalReqIdRef = useRef<number>(0);
+
+  const [mode, setModeState] = useState<GameMode>('coach');
+  const [botElo, setBotElo] = useState<number>(1200);
+  const [playerColor, setPlayerColor] = useState<PlayerColor>('w');
+  const [orientation, setOrientation] = useState<'white' | 'black'>('white');
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+
+  const [liveFen, setLiveFen] = useState<string>(INITIAL_FEN);
+  const [pgn, setPgn] = useState<string>('');
+  const [moves, setMoves] = useState<MoveRecord[]>([]);
+  const [viewPly, setViewPly] = useState<number>(0);
+
+  const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [isBotThinking, setIsBotThinking] = useState<boolean>(false);
+
+  const [currentEval, setCurrentEval] = useState<EngineLine>({
+    score: { cp: 20, mate: null, display: '+0.2' },
+    bestMoveUci: 'e2e4',
+    bestMoveSan: 'e4',
+    pvSan: ['e4', 'e5', 'Nf3', 'Nc6'],
+    pvUci: ['e2e4', 'e7e5', 'g1f3', 'b8c6'],
+    depth: 2,
+  });
+  const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
+
+  // Preview suggested better line directly on the board
+  const [previewActive, setPreviewActive] = useState<boolean>(false);
+  const [previewStep, setPreviewStep] = useState<number>(0);
+
+  // Highlighted key square from Coach commentary
+  const [highlightedKeySquare, setHighlightedKeySquare] = useState<string | null>(null);
+
+  // AI Coach state
+  const [coachInsight, setCoachInsight] = useState<CoachInsight | null>(null);
+  const [isCoachLoading, setIsCoachLoading] = useState<boolean>(false);
+  const [coachError, setCoachError] = useState<string | null>(null);
+  const lastCoachPayloadRef = useRef<Record<string, unknown> | null>(null);
+
+  // Chat Q&A thread
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [isChatLoading, setIsChatLoading] = useState<boolean>(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+
+  // Online Room state
+  const [roomState, setRoomState] = useState<OnlineRoomState>(INITIAL_ROOM_STATE);
+
+  // Keep latest values in refs for async callbacks
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const botEloRef = useRef(botElo);
+  botEloRef.current = botElo;
+  const playerColorRef = useRef(playerColor);
+  playerColorRef.current = playerColor;
+  const soundRef = useRef(soundEnabled);
+  soundRef.current = soundEnabled;
+  const movesRef = useRef(moves);
+  movesRef.current = moves;
+  const currentEvalRef = useRef(currentEval);
+  currentEvalRef.current = currentEval;
+  const roomStateRef = useRef(roomState);
+  roomStateRef.current = roomState;
+
+  const isViewingLatest = viewPly === moves.length;
+
+  // Base position FEN for the currently viewed ply
+  const viewedFen = useMemo(() => {
+    if (viewPly === 0) return INITIAL_FEN;
+    const rec = moves[viewPly - 1];
+    return rec ? rec.fenAfter : liveFen;
+  }, [viewPly, moves, liveFen]);
+
+  // Viewed move record (if any)
+  const activeMoveRecord = useMemo(() => {
+    if (viewPly === 0) return null;
+    return moves[viewPly - 1] ?? null;
+  }, [viewPly, moves]);
+
+  // Determine the best line to show in "Suggested Better Line"
+  const suggestedLineData = useMemo(() => {
+    // If looking at a mistake/inaccuracy/blunder or any move that stored a better pre-move line, prefer it!
+    if (
+      activeMoveRecord &&
+      activeMoveRecord.bestLineSan &&
+      activeMoveRecord.bestLineSan.length > 0 &&
+      activeMoveRecord.bestLineUci &&
+      activeMoveRecord.bestLineUci.length > 0 &&
+      (activeMoveRecord.classification === 'inaccuracy' ||
+        activeMoveRecord.classification === 'mistake' ||
+        activeMoveRecord.classification === 'blunder')
+    ) {
+      return {
+        label: 'Suggested Better Line',
+        baseFen: activeMoveRecord.fenBefore,
+        san: activeMoveRecord.bestLineSan.slice(0, 4),
+        uci: activeMoveRecord.bestLineUci.slice(0, 4),
+        startPly: activeMoveRecord.ply - 1,
+        baseEval: activeMoveRecord.evalBeforeCp,
+      };
+    }
+
+    return {
+      label: activeMoveRecord ? 'Top Continuation' : 'Opening Suggestion',
+      baseFen: viewedFen,
+      san: currentEval.pvSan.slice(0, 4),
+      uci: currentEval.pvUci.slice(0, 4),
+      startPly: viewPly,
+      baseEval: currentEval.score.cp,
+    };
+  }, [activeMoveRecord, viewedFen, currentEval, viewPly]);
+
+  const previewSnapshots = useMemo(
+    () => buildLineSnapshots(suggestedLineData.baseFen, suggestedLineData.uci),
+    [suggestedLineData.baseFen, suggestedLineData.uci],
+  );
+
+  // Actual FEN rendered on the chessboard (live, historical, or preview line step)
+  const displayFen = useMemo(() => {
+    if (previewActive && previewSnapshots.length > 0) {
+      const idx = Math.max(0, Math.min(previewStep, previewSnapshots.length - 1));
+      return previewSnapshots[idx].fen;
+    }
+    return viewedFen;
+  }, [previewActive, previewSnapshots, previewStep, viewedFen]);
+
+  // Compute legal targets for tap-to-move
+  const { legalTargets, captureTargets } = useMemo(() => {
+    if (!selectedSquare || previewActive || !isViewingLatest) {
+      return { legalTargets: new Set<string>(), captureTargets: new Set<string>() };
+    }
+    try {
+      const chess = new Chess(liveFen);
+      const legal = chess.moves({ square: selectedSquare as Square, verbose: true });
+      const quiet = new Set<string>();
+      const captures = new Set<string>();
+      for (const m of legal) {
+        if (m.captured) captures.add(m.to);
+        else quiet.add(m.to);
+      }
+      return { legalTargets: quiet, captureTargets: captures };
+    } catch {
+      return { legalTargets: new Set<string>(), captureTargets: new Set<string>() };
+    }
+  }, [selectedSquare, previewActive, isViewingLatest, liveFen]);
+
+  const turn: PlayerColor = useMemo(() => {
+    try {
+      return new Chess(liveFen).turn();
+    } catch {
+      return 'w';
+    }
+  }, [liveFen]);
+
+  const gameOver = useMemo(
+    () => getGameOverInfo(gameRef.current, roomState.resignedBy),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [liveFen, roomState.resignedBy],
+  );
+
+  const checkSquare = useMemo(() => {
+    try {
+      const chess = new Chess(displayFen);
+      if (!chess.inCheck()) return null;
+      const kingColor = chess.turn();
+      const board = chess.board();
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const cell = board[r][c];
+          if (cell && cell.type === 'k' && cell.color === kingColor) {
+            return cell.square;
+          }
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }, [displayFen]);
+
+  const lastMoveHighlight = useMemo(() => {
+    if (previewActive && previewSnapshots.length > 0) {
+      const idx = Math.max(0, Math.min(previewStep, previewSnapshots.length - 1));
+      return { from: previewSnapshots[idx].from, to: previewSnapshots[idx].to };
+    }
+    if (activeMoveRecord) {
+      return { from: activeMoveRecord.from, to: activeMoveRecord.to };
+    }
+    return null;
+  }, [previewActive, previewSnapshots, previewStep, activeMoveRecord]);
+
+  const previewArrow = useMemo(() => {
+    if (!previewActive || previewSnapshots.length === 0) return null;
+    const idx = Math.max(0, Math.min(previewStep, previewSnapshots.length - 1));
+    const snap = previewSnapshots[idx];
+    return { startSquare: snap.from, endSquare: snap.to, color: 'rgba(245, 158, 11, 0.85)' };
+  }, [previewActive, previewSnapshots, previewStep]);
+
+  const pulseKeySquare = useCallback((sq: string) => {
+    if (!/^[a-h][1-8]$/i.test(sq)) return;
+    const normalized = sq.toLowerCase();
+    setHighlightedKeySquare(normalized);
+    if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
+    pulseTimerRef.current = window.setTimeout(() => {
+      setHighlightedKeySquare(null);
+    }, 3200);
+  }, []);
+
+  const callCoachAnalyze = useCallback(async (payload: Record<string, unknown>, source: 'move' | 'hint', moveSan?: string) => {
+    lastCoachPayloadRef.current = payload;
+    setIsCoachLoading(true);
+    setCoachError(null);
+    try {
+      const res = await fetch('/api/coach/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not reach the AI Coach.');
+      }
+      setCoachInsight({
+        headline: data.headline,
+        explanation: data.explanation,
+        tacticalTheme: data.tacticalTheme,
+        keySquare: data.keySquare || '',
+        followUpTip: data.followUpTip || '',
+        source,
+        moveSan,
+      });
+      if (data.keySquare) {
+        pulseKeySquare(data.keySquare);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to fetch coach commentary.';
+      setCoachError(msg);
+    } finally {
+      setIsCoachLoading(false);
+    }
+  }, [pulseKeySquare]);
+
+  const retryLastCoachRequest = useCallback(() => {
+    if (!lastCoachPayloadRef.current) return;
+    const isHint = Boolean(lastCoachPayloadRef.current.isHint);
+    const moveSan = typeof lastCoachPayloadRef.current.lastMoveSan === 'string' ? lastCoachPayloadRef.current.lastMoveSan : undefined;
+    void callCoachAnalyze(lastCoachPayloadRef.current, isHint ? 'hint' : 'move', moveSan);
+  }, [callCoachAnalyze]);
+
+  const evaluateAndRecord = useCallback(
+    async (fenAfter: string, newMoveIndex: number | null, previousEvalLine: EngineLine | null, playedMove?: Move, fenBefore?: string, autoCoach?: boolean) => {
+      const reqId = ++evalReqIdRef.current;
+      setIsEvaluating(true);
+      try {
+        const nextLine = await evaluatorRef.current!.evaluatePosition(fenAfter, { depth: 2, maxTimeMs: 360 });
+        if (reqId !== evalReqIdRef.current) return;
+        setCurrentEval(nextLine);
+
+        if (newMoveIndex !== null && playedMove && fenBefore) {
+          const isBestMove = previousEvalLine?.bestMoveUci === `${playedMove.from}${playedMove.to}${playedMove.promotion ?? ''}`;
+          const isSacrifice = Boolean(playedMove.captured) && playedMove.piece !== 'p';
+          const { classification, centipawnLoss } = classifyMove({
+            evalBeforeCp: previousEvalLine?.score.cp ?? null,
+            evalAfterCp: nextLine.score.cp,
+            movedColor: playedMove.color,
+            san: playedMove.san,
+            isBestMove,
+            isCaptureSacrifice: isSacrifice,
+          });
+
+          setMoves((prev) =>
+            prev.map((m, idx) =>
+              idx === newMoveIndex
+                ? {
+                    ...m,
+                    evalBeforeCp: previousEvalLine?.score.cp ?? null,
+                    evalAfterCp: nextLine.score.cp,
+                    evalDisplay: nextLine.score.display,
+                    classification,
+                    bestMoveSan: previousEvalLine?.bestMoveSan ?? undefined,
+                    bestLineSan: previousEvalLine?.pvSan ?? undefined,
+                    bestLineUci: previousEvalLine?.pvUci ?? undefined,
+                    centipawnLoss,
+                  }
+                : m,
+            ),
+          );
+
+          if (autoCoach && modeRef.current === 'coach') {
+            const evalBeforeStr = previousEvalLine ? formatScore(previousEvalLine.score.cp, previousEvalLine.score.mate) : '0.0';
+            void callCoachAnalyze(
+              {
+                fen: fenAfter,
+                pgn: gameRef.current.pgn(),
+                lastMoveSan: playedMove.san,
+                lastMoveFrom: playedMove.from,
+                lastMoveTo: playedMove.to,
+                playedBy: playedMove.color,
+                classification,
+                evalBefore: evalBeforeStr,
+                evalAfter: nextLine.score.display,
+                bestMoveSan: previousEvalLine?.bestMoveSan ?? nextLine.bestMoveSan,
+                bestLineSan: previousEvalLine?.pvSan ?? nextLine.pvSan,
+                isHint: false,
+              },
+              'move',
+              playedMove.san,
+            );
+          }
+        }
+      } finally {
+        if (reqId === evalReqIdRef.current) {
+          setIsEvaluating(false);
+        }
+      }
+    },
+    [callCoachAnalyze],
+  );
+
+  // Schedule bot move when it's the bot's turn in Coach or Bot mode
+  const triggerBotMoveIfNeeded = useCallback(() => {
+    if (botTimerRef.current) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+
+    const activeMode = modeRef.current;
+    if (activeMode !== 'coach' && activeMode !== 'bot') {
+      setIsBotThinking(false);
+      return;
+    }
+
+    const game = gameRef.current;
+    if (game.isGameOver()) {
+      setIsBotThinking(false);
+      return;
+    }
+
+    const botColor: PlayerColor = playerColorRef.current === 'w' ? 'b' : 'w';
+    if (game.turn() !== botColor) {
+      setIsBotThinking(false);
+      return;
+    }
+
+    setIsBotThinking(true);
+    const delay = 480 + Math.floor(Math.random() * 280);
+    botTimerRef.current = window.setTimeout(async () => {
+      try {
+        const fenBefore = gameRef.current.fen();
+        const prevEval = currentEvalRef.current;
+        const botMove = await evaluatorRef.current!.chooseBotMove(fenBefore, botEloRef.current);
+        if (!botMove) {
+          setIsBotThinking(false);
+          return;
+        }
+        // Double-check mode/turn didn't change during async evaluation
+        if ((modeRef.current !== 'coach' && modeRef.current !== 'bot') || gameRef.current.fen() !== fenBefore) {
+          setIsBotThinking(false);
+          return;
+        }
+
+        const executed = gameRef.current.move({
+          from: botMove.from,
+          to: botMove.to,
+          promotion: botMove.promotion,
+        });
+        if (!executed) {
+          setIsBotThinking(false);
+          return;
+        }
+
+        const fenAfter = gameRef.current.fen();
+        const ply = movesRef.current.length + 1;
+        const moveNumber = Math.ceil(ply / 2);
+        const rec: MoveRecord = {
+          ply,
+          moveNumber,
+          color: executed.color,
+          san: executed.san,
+          from: executed.from,
+          to: executed.to,
+          piece: executed.piece,
+          captured: executed.captured,
+          promotion: executed.promotion,
+          fenBefore,
+          fenAfter,
+          evalBeforeCp: prevEval.score.cp,
+          evalAfterCp: null,
+          evalDisplay: prevEval.score.display,
+          classification: null,
+        };
+
+        setLiveFen(fenAfter);
+        setPgn(gameRef.current.pgn());
+        setMoves((prev) => [...prev, rec]);
+        setViewPly(ply);
+        setPreviewActive(false);
+        setPreviewStep(0);
+        setSelectedSquare(null);
+        setIsBotThinking(false);
+
+        if (gameRef.current.isGameOver()) playChessSound('end', soundRef.current);
+        else if (gameRef.current.inCheck()) playChessSound('check', soundRef.current);
+        else if (executed.captured) playChessSound('capture', soundRef.current);
+        else playChessSound('move', soundRef.current);
+
+        // Evaluate after bot reply without overwriting the human's coaching card
+        void evaluateAndRecord(fenAfter, ply - 1, prevEval, executed, fenBefore, false);
+      } catch {
+        setIsBotThinking(false);
+      }
+    }, delay);
+  }, [evaluateAndRecord]);
+
+  // Execute a player move (either local or forwarded to Online Room WebSocket)
+  const commitMove = useCallback(
+    (from: string, to: string, promotion?: PieceSymbol): boolean => {
+      if (!isViewingLatest || previewActive || gameOver) return false;
+
+      const game = gameRef.current;
+      const activeMode = modeRef.current;
+
+      if (activeMode === 'online') {
+        const rs = roomStateRef.current;
+        if (rs.status !== 'connected' || !rs.roomCode || rs.assignedColor === 'spectator' || !rs.assignedColor) {
+          return false;
+        }
+        if (game.turn() !== rs.assignedColor) return false;
+      } else if (activeMode === 'coach' || activeMode === 'bot') {
+        if (game.turn() !== playerColorRef.current) return false;
+      }
+
+      const fenBefore = game.fen();
+      const prevEval = currentEvalRef.current;
+
+      // Test legality first on a clone so we don't mutate server-authoritative state in online mode prematurely
+      const tester = new Chess(fenBefore);
+      let validated: Move | null = null;
+      try {
+        validated = tester.move({ from, to, promotion });
+      } catch {
+        return false;
+      }
+      if (!validated) return false;
+
+      if (activeMode === 'online') {
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(
+            JSON.stringify({
+              type: 'room:move',
+              clientId: clientIdRef.current,
+              from,
+              to,
+              promotion,
+            }),
+          );
+          setSelectedSquare(null);
+          setPendingPromotion(null);
+          return true;
+        }
+        return false;
+      }
+
+      const executed = game.move({ from, to, promotion });
+      if (!executed) return false;
+
+      const fenAfter = game.fen();
+      const ply = movesRef.current.length + 1;
+      const moveNumber = Math.ceil(ply / 2);
+
+      const rec: MoveRecord = {
+        ply,
+        moveNumber,
+        color: executed.color,
+        san: executed.san,
+        from: executed.from,
+        to: executed.to,
+        piece: executed.piece,
+        captured: executed.captured,
+        promotion: executed.promotion,
+        fenBefore,
+        fenAfter,
+        evalBeforeCp: prevEval.score.cp,
+        evalAfterCp: null,
+        evalDisplay: prevEval.score.display,
+        classification: null,
+      };
+
+      setLiveFen(fenAfter);
+      setPgn(game.pgn());
+      setMoves((prev) => [...prev, rec]);
+      setViewPly(ply);
+      setSelectedSquare(null);
+      setPendingPromotion(null);
+      setPreviewActive(false);
+      setPreviewStep(0);
+
+      if (game.isGameOver()) playChessSound('end', soundRef.current);
+      else if (game.inCheck()) playChessSound('check', soundRef.current);
+      else if (executed.captured) playChessSound('capture', soundRef.current);
+      else playChessSound('move', soundRef.current);
+
+      const shouldAutoCoach = activeMode === 'coach';
+      void evaluateAndRecord(fenAfter, ply - 1, prevEval, executed, fenBefore, shouldAutoCoach).then(() => {
+        // Trigger bot reply if playing vs Bot
+      });
+
+      // Trigger bot move in parallel after quick delay
+      triggerBotMoveIfNeeded();
+      return true;
+    },
+    [isViewingLatest, previewActive, gameOver, evaluateAndRecord, triggerBotMoveIfNeeded],
+  );
+
+  // Check if moving from -> to requires a pawn promotion modal
+  const attemptMove = useCallback(
+    (from: string, to: string): boolean => {
+      if (!isViewingLatest || previewActive || gameOver) return false;
+      const game = gameRef.current;
+
+      const activeMode = modeRef.current;
+      if (activeMode === 'online') {
+        const rs = roomStateRef.current;
+        if (rs.assignedColor === 'spectator' || game.turn() !== rs.assignedColor) return false;
+      } else if (activeMode === 'coach' || activeMode === 'bot') {
+        if (game.turn() !== playerColorRef.current) return false;
+      }
+
+      const piece = game.get(from as Square);
+      if (!piece || piece.color !== game.turn()) return false;
+
+      const legalMoves = game.moves({ square: from as Square, verbose: true });
+      const matching = legalMoves.filter((m) => m.to === to);
+      if (matching.length === 0) return false;
+
+      const isPromo = matching.some((m) => Boolean(m.promotion));
+      if (isPromo) {
+        setPendingPromotion({ from, to, color: piece.color });
+        setSelectedSquare(null);
+        return false; // Wait for modal choice
+      }
+
+      return commitMove(from, to);
+    },
+    [isViewingLatest, previewActive, gameOver, commitMove],
+  );
+
+  const confirmPromotion = useCallback(
+    (piece: PieceSymbol) => {
+      if (!pendingPromotion) return;
+      commitMove(pendingPromotion.from, pendingPromotion.to, piece);
+      setPendingPromotion(null);
+    },
+    [pendingPromotion, commitMove],
+  );
+
+  const cancelPromotion = useCallback(() => {
+    setPendingPromotion(null);
+  }, []);
+
+  const canInteractWithPiece = useCallback(
+    (pieceColor: PlayerColor): boolean => {
+      if (!isViewingLatest || previewActive || gameOver || isBotThinking) return false;
+      if (pieceColor !== turn) return false;
+      if (modeRef.current === 'online') {
+        return roomStateRef.current.assignedColor === pieceColor && roomStateRef.current.status === 'connected';
+      }
+      if (modeRef.current === 'coach' || modeRef.current === 'bot') {
+        return pieceColor === playerColorRef.current;
+      }
+      return true;
+    },
+    [isViewingLatest, previewActive, gameOver, isBotThinking, turn],
+  );
+
+  const handleSquareClick = useCallback(
+    (square: string) => {
+      if (previewActive || !isViewingLatest || gameOver) return;
+      const game = gameRef.current;
+      const clickedPiece = game.get(square as Square);
+
+      // Clicking a legal destination for already-selected piece
+      if (selectedSquare && square !== selectedSquare) {
+        const legal = game.moves({ square: selectedSquare as Square, verbose: true });
+        if (legal.some((m) => m.to === square)) {
+          attemptMove(selectedSquare, square);
+          return;
+        }
+      }
+
+      // Clicking the same square deselects
+      if (selectedSquare === square) {
+        setSelectedSquare(null);
+        return;
+      }
+
+      // Selecting own movable piece
+      if (clickedPiece && canInteractWithPiece(clickedPiece.color)) {
+        setSelectedSquare(square);
+      } else {
+        setSelectedSquare(null);
+      }
+    },
+    [previewActive, isViewingLatest, gameOver, selectedSquare, attemptMove, canInteractWithPiece],
+  );
+
+  const handlePieceDrop = useCallback(
+    (sourceSquare: string, targetSquare: string | null): boolean => {
+      if (!targetSquare || sourceSquare === targetSquare) return false;
+      return attemptMove(sourceSquare, targetSquare);
+    },
+    [attemptMove],
+  );
+
+  const syncFromServerRoom = useCallback(
+    (payload: {
+      room: {
+        code: string;
+        fen: string;
+        pgn: string;
+        history: Move[];
+        lastMove: { from: string; to: string; san: string } | null;
+        resignedBy: PlayerColor | null;
+        whiteConnected: boolean;
+        blackConnected: boolean;
+        spectatorCount: number;
+      };
+      assignedColor: PlayerColor | 'spectator';
+      type: string;
+    }) => {
+      const { room, assignedColor, type } = payload;
+      setRoomState({
+        status: 'connected',
+        roomCode: room.code,
+        assignedColor,
+        whiteConnected: room.whiteConnected,
+        blackConnected: room.blackConnected,
+        spectatorCount: room.spectatorCount,
+        error: null,
+        resignedBy: room.resignedBy,
+      });
+
+      if (assignedColor === 'b') setOrientation('black');
+      else if (assignedColor === 'w') setOrientation('white');
+
+      // Rebuild game and move records from authoritative server history
+      const rebuilt = new Chess();
+      const newRecords: MoveRecord[] = [];
+      for (let i = 0; i < room.history.length; i++) {
+        const h = room.history[i];
+        const fenBefore = rebuilt.fen();
+        const moved = rebuilt.move({ from: h.from, to: h.to, promotion: h.promotion });
+        if (!moved) break;
+        const fenAfter = rebuilt.fen();
+        const prevExisting = movesRef.current[i];
+        newRecords.push({
+          ply: i + 1,
+          moveNumber: Math.floor(i / 2) + 1,
+          color: moved.color,
+          san: moved.san,
+          from: moved.from,
+          to: moved.to,
+          piece: moved.piece,
+          captured: moved.captured,
+          promotion: moved.promotion,
+          fenBefore,
+          fenAfter,
+          evalBeforeCp: prevExisting?.evalBeforeCp ?? null,
+          evalAfterCp: prevExisting?.evalAfterCp ?? null,
+          evalDisplay: prevExisting?.evalDisplay ?? '0.0',
+          classification: prevExisting?.classification ?? null,
+          bestMoveSan: prevExisting?.bestMoveSan,
+          bestLineSan: prevExisting?.bestLineSan,
+          bestLineUci: prevExisting?.bestLineUci,
+        });
+      }
+
+      gameRef.current = rebuilt;
+      setLiveFen(rebuilt.fen());
+      setPgn(rebuilt.pgn());
+      setMoves(newRecords);
+      setViewPly(newRecords.length);
+      setSelectedSquare(null);
+      setPendingPromotion(null);
+      setPreviewActive(false);
+
+      if (type === 'room:moved' && room.lastMove) {
+        if (rebuilt.isGameOver()) playChessSound('end', soundRef.current);
+        else if (rebuilt.inCheck()) playChessSound('check', soundRef.current);
+        else if (newRecords[newRecords.length - 1]?.captured) playChessSound('capture', soundRef.current);
+        else playChessSound('move', soundRef.current);
+      }
+
+      void evaluateAndRecord(rebuilt.fen(), null, null);
+    },
+    [evaluateAndRecord],
+  );
+
+  const ensureWebSocket = useCallback((): Promise<WebSocket> => {
+    const existing = wsRef.current;
+    if (existing && existing.readyState === WebSocket.OPEN) {
+      return Promise.resolve(existing);
+    }
+
+    return new Promise((resolve, reject) => {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = `${protocol}//${window.location.host}/ws`;
+      const socket = new WebSocket(url);
+      wsRef.current = socket;
+
+      const onOpen = () => {
+        socket.removeEventListener('error', onError);
+        resolve(socket);
+      };
+      const onError = () => {
+        reject(new Error('Could not connect to live room server.'));
+      };
+
+      socket.addEventListener('open', onOpen, { once: true });
+      socket.addEventListener('error', onError, { once: true });
+
+      socket.addEventListener('message', (event) => {
+        try {
+          const data = JSON.parse(String(event.data));
+          if (data.type === 'room:state' || data.type === 'room:moved') {
+            syncFromServerRoom(data);
+          } else if (data.type === 'room:error') {
+            setRoomState((prev) => ({
+              ...prev,
+              status: prev.roomCode ? 'connected' : 'error',
+              error: String(data.error || 'Room error.'),
+            }));
+          } else if (data.type === 'room:left') {
+            setRoomState(INITIAL_ROOM_STATE);
+          }
+        } catch {
+          // ignore malformed messages
+        }
+      });
+
+      socket.addEventListener('close', () => {
+        if (wsRef.current === socket) {
+          wsRef.current = null;
+        }
+      });
+    });
+  }, [syncFromServerRoom]);
+
+  const createRoom = useCallback(
+    async (color: PlayerColor = 'w') => {
+      setRoomState((prev) => ({ ...prev, status: 'connecting', error: null }));
+      try {
+        const ws = await ensureWebSocket();
+        ws.send(JSON.stringify({ type: 'room:create', clientId: clientIdRef.current, color }));
+      } catch (err) {
+        setRoomState((prev) => ({
+          ...prev,
+          status: 'error',
+          error: err instanceof Error ? err.message : 'Connection failed.',
+        }));
+      }
+    },
+    [ensureWebSocket],
+  );
+
+  const joinRoom = useCallback(
+    async (code: string) => {
+      const cleaned = code.trim().toUpperCase();
+      if (cleaned.length < 4) {
+        setRoomState((prev) => ({ ...prev, error: 'Enter a valid 6-character room code.' }));
+        return;
+      }
+      setRoomState((prev) => ({ ...prev, status: 'connecting', error: null }));
+      try {
+        const ws = await ensureWebSocket();
+        ws.send(JSON.stringify({ type: 'room:join', clientId: clientIdRef.current, roomCode: cleaned }));
+      } catch (err) {
+        setRoomState((prev) => ({
+          ...prev,
+          status: 'error',
+          error: err instanceof Error ? err.message : 'Connection failed.',
+        }));
+      }
+    },
+    [ensureWebSocket],
+  );
+
+  const leaveRoom = useCallback(() => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'room:leave', clientId: clientIdRef.current }));
+    }
+    setRoomState(INITIAL_ROOM_STATE);
+  }, []);
+
+  const resignRoom = useCallback(() => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'room:resign', clientId: clientIdRef.current }));
+    }
+  }, []);
+
+  const newGame = useCallback(
+    (swapColor?: PlayerColor) => {
+      if (modeRef.current === 'online' && roomStateRef.current.roomCode && wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'room:reset', clientId: clientIdRef.current }));
+        setCoachInsight(null);
+        setCoachError(null);
+        setChatMessages([]);
+        setPreviewActive(false);
+        return;
+      }
+
+      if (botTimerRef.current) {
+        window.clearTimeout(botTimerRef.current);
+        botTimerRef.current = null;
+      }
+
+      const nextColor = swapColor ?? playerColorRef.current;
+      if (swapColor) {
+        setPlayerColor(swapColor);
+        setOrientation(swapColor === 'w' ? 'white' : 'black');
+      }
+
+      gameRef.current = new Chess();
+      setLiveFen(INITIAL_FEN);
+      setPgn('');
+      setMoves([]);
+      setViewPly(0);
+      setSelectedSquare(null);
+      setPendingPromotion(null);
+      setIsBotThinking(false);
+      setPreviewActive(false);
+      setPreviewStep(0);
+      setHighlightedKeySquare(null);
+      setCoachInsight(null);
+      setCoachError(null);
+      setChatMessages([]);
+      setChatError(null);
+      setCurrentEval({
+        score: { cp: 20, mate: null, display: '+0.2' },
+        bestMoveUci: 'e2e4',
+        bestMoveSan: 'e4',
+        pvSan: ['e4', 'e5', 'Nf3', 'Nc6'],
+        pvUci: ['e2e4', 'e7e5', 'g1f3', 'b8c6'],
+        depth: 2,
+      });
+
+      if ((modeRef.current === 'coach' || modeRef.current === 'bot') && nextColor === 'b') {
+        playerColorRef.current = 'b';
+        window.setTimeout(() => triggerBotMoveIfNeeded(), 120);
+      }
+    },
+    [triggerBotMoveIfNeeded],
+  );
+
+  const setMode = useCallback(
+    (nextMode: GameMode) => {
+      if (nextMode === modeRef.current) return;
+      if (modeRef.current === 'online' && nextMode !== 'online') {
+        leaveRoom();
+      }
+      setModeState(nextMode);
+      modeRef.current = nextMode;
+      setPreviewActive(false);
+      setSelectedSquare(null);
+      if (nextMode !== 'online') {
+        newGame();
+      } else {
+        setGameStateForOnlineEntry();
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [leaveRoom, newGame],
+  );
+
+  const setGameStateForOnlineEntry = useCallback(() => {
+    if (botTimerRef.current) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+    setIsBotThinking(false);
+    gameRef.current = new Chess();
+    setLiveFen(INITIAL_FEN);
+    setPgn('');
+    setMoves([]);
+    setViewPly(0);
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setPreviewActive(false);
+    setCoachInsight(null);
+    setCoachError(null);
+  }, []);
+
+  const undoMove = useCallback(() => {
+    if (modeRef.current === 'online') return;
+    if (movesRef.current.length === 0) return;
+
+    if (botTimerRef.current) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+    setIsBotThinking(false);
+
+    const game = gameRef.current;
+    // In Coach / Bot mode, undo the bot reply + player move when possible
+    const undoCount =
+      (modeRef.current === 'coach' || modeRef.current === 'bot') &&
+      game.turn() === playerColorRef.current &&
+      movesRef.current.length >= 2
+        ? 2
+        : 1;
+
+    for (let i = 0; i < undoCount; i++) {
+      game.undo();
+    }
+
+    const updatedMoves = movesRef.current.slice(0, Math.max(0, movesRef.current.length - undoCount));
+    const fen = game.fen();
+    setLiveFen(fen);
+    setPgn(game.pgn());
+    setMoves(updatedMoves);
+    setViewPly(updatedMoves.length);
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setPreviewActive(false);
+    setPreviewStep(0);
+
+    void evaluateAndRecord(fen, null, null);
+  }, [evaluateAndRecord]);
+
+  const flipBoard = useCallback(() => {
+    setOrientation((prev) => (prev === 'white' ? 'black' : 'white'));
+  }, []);
+
+  const jumpToPly = useCallback((ply: number) => {
+    const clamped = Math.max(0, Math.min(ply, movesRef.current.length));
+    setViewPly(clamped);
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setPreviewActive(false);
+    setPreviewStep(0);
+  }, []);
+
+  const togglePreview = useCallback(() => {
+    if (previewSnapshots.length === 0) return;
+    setPreviewActive((prev) => {
+      if (!prev) setPreviewStep(0);
+      return !prev;
+    });
+  }, [previewSnapshots.length]);
+
+  const stepPreview = useCallback(
+    (delta: number) => {
+      if (previewSnapshots.length === 0) return;
+      setPreviewStep((prev) => Math.max(0, Math.min(previewSnapshots.length - 1, prev + delta)));
+    },
+    [previewSnapshots.length],
+  );
+
+  const requestHint = useCallback(async () => {
+    const targetFen = viewedFen;
+    const evalLine = await evaluatorRef.current!.evaluatePosition(targetFen, { depth: 3, maxTimeMs: 420 });
+    setCurrentEval(evalLine);
+
+    if (evalLine.bestMoveUci && evalLine.bestMoveUci.length >= 4) {
+      pulseKeySquare(evalLine.bestMoveUci.slice(2, 4));
+    }
+
+    await callCoachAnalyze(
+      {
+        fen: targetFen,
+        pgn,
+        evalAfter: evalLine.score.display,
+        bestMoveSan: evalLine.bestMoveSan,
+        bestLineSan: evalLine.pvSan,
+        sideToMove: new Chess(targetFen).turn(),
+        isHint: true,
+      },
+      'hint',
+      evalLine.bestMoveSan ?? undefined,
+    );
+  }, [viewedFen, pgn, callCoachAnalyze, pulseKeySquare]);
+
+  const sendCoachQuestion = useCallback(
+    async (rawQuestion: string) => {
+      const question = rawQuestion.trim();
+      if (!question) return;
+
+      const userMsg: ChatMessage = {
+        id: `u_${Date.now()}`,
+        role: 'user',
+        text: question,
+        timestamp: Date.now(),
+      };
+      setChatMessages((prev) => [...prev, userMsg]);
+      setIsChatLoading(true);
+      setChatError(null);
+
+      try {
+        const res = await fetch('/api/coach/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question,
+            fen: viewedFen,
+            pgn,
+            evalDisplay: currentEvalRef.current.score.display,
+            lastMoveSan: activeMoveRecord?.san ?? null,
+            bestLineSan: suggestedLineData.san,
+            history: chatMessages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error || 'Coach could not reply right now.');
+        }
+
+        const coachMsg: ChatMessage = {
+          id: `c_${Date.now()}`,
+          role: 'coach',
+          text: data.answer,
+          keySquare: data.keySquare || undefined,
+          followUpTip: data.followUpTip || undefined,
+          timestamp: Date.now(),
+        };
+        setChatMessages((prev) => [...prev, coachMsg]);
+        if (data.keySquare) {
+          pulseKeySquare(data.keySquare);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to send question.';
+        setChatError(msg);
+      } finally {
+        setIsChatLoading(false);
+      }
+    },
+    [viewedFen, pgn, activeMoveRecord, suggestedLineData.san, chatMessages, pulseKeySquare],
+  );
+
+  // Auto-join room if ?room=CODE is present in URL on mount
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    if (roomParam && /^[A-Za-z0-9]{4,8}$/.test(roomParam)) {
+      setModeState('online');
+      modeRef.current = 'online';
+      void joinRoom(roomParam.toUpperCase());
+    }
+    return () => {
+      if (botTimerRef.current) window.clearTimeout(botTimerRef.current);
+      if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
+      if (wsRef.current) wsRef.current.close();
+      evaluatorRef.current?.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return {
+    // Mode & settings
+    mode,
+    setMode,
+    botElo,
+    setBotElo,
+    playerColor,
+    orientation,
+    flipBoard,
+    soundEnabled,
+    setSoundEnabled,
+
+    // Board & game state
+    liveFen,
+    displayFen,
+    viewedFen,
+    pgn,
+    turn,
+    moves,
+    viewPly,
+    isViewingLatest,
+    activeMoveRecord,
+    gameOver,
+    isBotThinking,
+    checkSquare,
+    lastMoveHighlight,
+    highlightedKeySquare,
+    pulseKeySquare,
+
+    // Selection & interaction
+    selectedSquare,
+    legalTargets,
+    captureTargets,
+    pendingPromotion,
+    confirmPromotion,
+    cancelPromotion,
+    handleSquareClick,
+    handlePieceDrop,
+    canInteractWithPiece,
+
+    // Evaluation & preview line
+    currentEval,
+    isEvaluating,
+    suggestedLineData,
+    previewActive,
+    previewStep,
+    previewSnapshots,
+    previewArrow,
+    togglePreview,
+    stepPreview,
+
+    // Actions
+    newGame,
+    undoMove,
+    jumpToPly,
+
+    // AI Coach
+    coachInsight,
+    isCoachLoading,
+    coachError,
+    requestHint,
+    retryLastCoachRequest,
+    chatMessages,
+    isChatLoading,
+    chatError,
+    sendCoachQuestion,
+
+    // Online Room
+    roomState,
+    createRoom,
+    joinRoom,
+    leaveRoom,
+    resignRoom,
+  };
+}
