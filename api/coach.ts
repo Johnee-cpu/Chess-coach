@@ -1,3 +1,4 @@
+import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from '@google/genai';
 
 export interface CoachRequestBody {
@@ -91,42 +92,67 @@ function buildCoachPrompt(body: CoachRequestBody): string {
     .join('\n');
 }
 
-function jsonResponse(payload: unknown, status = 200): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
+function isNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { status?: number; message?: string };
+  if (e.status === 404) return true;
+  if (typeof e.message === 'string' && /\b404\b|not found/i.test(e.message)) return true;
+  return false;
 }
 
-export async function POST(req: Request): Promise<Response> {
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    return res.status(204).end();
+  }
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    return res.status(405).json({ error: 'Method not allowed. Use POST.' });
+  }
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return jsonResponse({ error: 'GEMINI_API_KEY is not configured on the server.' }, 503);
+    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
   }
 
   let body: CoachRequestBody | undefined;
   try {
-    body = (await req.json()) as CoachRequestBody;
+    body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as CoachRequestBody;
   } catch {
-    return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
   }
 
   if (!body || typeof body.fen !== 'string' || !body.fen.trim()) {
-    return jsonResponse({ error: 'Missing required field: fen.' }, 400);
+    return res.status(400).json({ error: 'Missing required field: fen.' });
   }
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
-      contents: buildCoachPrompt(body),
-      config: {
-        systemInstruction: CHESS_COACH_SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-        responseSchema: COACH_RESPONSE_SCHEMA,
-        temperature: 0.4,
-      },
-    });
+    const prompt = buildCoachPrompt(body);
+    const config = {
+      systemInstruction: CHESS_COACH_SYSTEM_INSTRUCTION,
+      responseMimeType: 'application/json',
+      responseSchema: COACH_RESPONSE_SCHEMA,
+      temperature: 0.4,
+    };
+
+    let response;
+    try {
+      response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: prompt,
+        config,
+      });
+    } catch (primaryErr) {
+      if (!isNotFoundError(primaryErr)) throw primaryErr;
+      response = await ai.models.generateContent({
+        model: 'gemini-2.0-flash',
+        contents: prompt,
+        config,
+      });
+    }
 
     const text = response.text?.trim() ?? '';
     const parsed = JSON.parse(text) as Partial<CoachResponseBody>;
@@ -139,9 +165,9 @@ export async function POST(req: Request): Promise<Response> {
       followUpTip: parsed.followUpTip?.trim() || 'Watch your opponent’s tactical replies.',
     };
 
-    return jsonResponse(result, 200);
+    return res.status(200).json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to generate AI Coach commentary.';
-    return jsonResponse({ error: message }, 502);
+    return res.status(502).json({ error: message });
   }
 }
