@@ -28,9 +28,15 @@ export async function requestCoachFeedback(payload: CoachAnalyzeRequest): Promis
     }),
   });
 
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    const statusText = res.statusText ? ` ${res.statusText}` : '';
+    throw new Error(`AI Coach request failed (HTTP ${res.status}${statusText}).`);
+  }
+
   const data = (await res.json().catch(() => ({}))) as Partial<CoachInsight> & { error?: string };
   if (!res.ok) {
-    throw new Error(data?.error || 'Could not reach the AI Coach.');
+    throw new Error(data?.error || `Could not reach the AI Coach (HTTP ${res.status}).`);
   }
 
   return {

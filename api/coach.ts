@@ -52,6 +52,9 @@ const COACH_RESPONSE_SCHEMA = {
   required: ['headline', 'explanation', 'tacticalTheme', 'keySquare', 'followUpTip'],
 };
 
+const CHESS_COACH_SYSTEM_INSTRUCTION =
+  'You are a friendly, precise chess coach. NEVER calculate raw tactics on your own; rely strictly on the Stockfish evaluation, best move, and principal variation provided in the prompt. Return ONLY valid JSON matching the requested schema.';
+
 function sanitizeKeySquare(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const cleaned = raw.trim().toLowerCase();
@@ -73,7 +76,6 @@ function buildCoachPrompt(body: CoachRequestBody): string {
       : 'MOVE REVIEW: Give concise, encouraging feedback on the move.';
 
   return [
-    'You are a friendly, precise chess coach. NEVER calculate raw tactics on your own; rely strictly on the Stockfish data provided below.',
     modeNote,
     `FEN: ${body.fen}`,
     body.pgn ? `PGN: ${body.pgn}` : '',
@@ -89,34 +91,28 @@ function buildCoachPrompt(body: CoachRequestBody): string {
     .join('\n');
 }
 
-interface VercelLikeReq {
-  method?: string;
-  body?: CoachRequestBody;
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
 }
 
-interface VercelLikeRes {
-  status(code: number): VercelLikeRes;
-  json(payload: unknown): void;
-}
-
-export default async function handler(req: VercelLikeReq, res: VercelLikeRes): Promise<void> {
-  if (req.method && req.method !== 'POST') {
-    res.status(405).json({ error: 'Method not allowed. Use POST.' });
-    return;
-  }
-
+export async function POST(req: Request): Promise<Response> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    res.status(503).json({
-      error: 'GEMINI_API_KEY is not configured on the server.',
-    });
-    return;
+    return jsonResponse({ error: 'GEMINI_API_KEY is not configured on the server.' }, 503);
   }
 
-  const body = req.body;
+  let body: CoachRequestBody | undefined;
+  try {
+    body = (await req.json()) as CoachRequestBody;
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+  }
+
   if (!body || typeof body.fen !== 'string' || !body.fen.trim()) {
-    res.status(400).json({ error: 'Missing required field: fen.' });
-    return;
+    return jsonResponse({ error: 'Missing required field: fen.' }, 400);
   }
 
   try {
@@ -125,6 +121,7 @@ export default async function handler(req: VercelLikeReq, res: VercelLikeRes): P
       model: 'gemini-3.5-flash-lite',
       contents: buildCoachPrompt(body),
       config: {
+        systemInstruction: CHESS_COACH_SYSTEM_INSTRUCTION,
         responseMimeType: 'application/json',
         responseSchema: COACH_RESPONSE_SCHEMA,
         temperature: 0.4,
@@ -142,9 +139,9 @@ export default async function handler(req: VercelLikeReq, res: VercelLikeRes): P
       followUpTip: parsed.followUpTip?.trim() || 'Watch your opponent’s tactical replies.',
     };
 
-    res.status(200).json(result);
+    return jsonResponse(result, 200);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to generate AI Coach commentary.';
-    res.status(502).json({ error: message });
+    return jsonResponse({ error: message }, 502);
   }
 }
