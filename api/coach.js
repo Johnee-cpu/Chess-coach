@@ -1,30 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from '@google/genai';
-
-export interface CoachRequestBody {
-  fen: string;
-  pgn?: string;
-  lastMoveSan?: string;
-  lastMoveFrom?: string;
-  lastMoveTo?: string;
-  playedBy?: 'w' | 'b';
-  classification?: string;
-  evalBefore?: string | number;
-  evalAfter?: string | number;
-  bestMoveSan?: string | null;
-  pv?: string[];
-  bestLineSan?: string[];
-  isHint?: boolean;
-  isBlunderIntercept?: boolean;
-}
-
-export interface CoachResponseBody {
-  headline: string;
-  explanation: string;
-  tacticalTheme: string;
-  keySquare: string;
-  followUpTip: string;
-}
 
 const COACH_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -56,13 +30,13 @@ const COACH_RESPONSE_SCHEMA = {
 const CHESS_COACH_SYSTEM_INSTRUCTION =
   'You are a friendly, precise chess coach. NEVER calculate raw tactics on your own; rely strictly on the Stockfish evaluation, best move, and principal variation provided in the prompt. Return ONLY valid JSON matching the requested schema.';
 
-function sanitizeKeySquare(raw: unknown): string {
+function sanitizeKeySquare(raw) {
   if (typeof raw !== 'string') return '';
   const cleaned = raw.trim().toLowerCase();
   return /^[a-h][1-8]$/.test(cleaned) ? cleaned : '';
 }
 
-function buildCoachPrompt(body: CoachRequestBody): string {
+function buildCoachPrompt(body) {
   const pvLine = (body.pv ?? body.bestLineSan ?? []).slice(0, 6).join(' ');
   const moveDesc = body.lastMoveSan
     ? `${body.playedBy === 'b' ? 'Black' : 'White'} played ${body.lastMoveSan}${
@@ -92,15 +66,14 @@ function buildCoachPrompt(body: CoachRequestBody): string {
     .join('\n');
 }
 
-function isNotFoundError(err: unknown): boolean {
+function isNotFoundError(err) {
   if (!err || typeof err !== 'object') return false;
-  const e = err as { status?: number; message?: string };
-  if (e.status === 404) return true;
-  if (typeof e.message === 'string' && /\b404\b|not found/i.test(e.message)) return true;
+  if (err.status === 404) return true;
+  if (typeof err.message === 'string' && /\b404\b|not found/i.test(err.message)) return true;
   return false;
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -117,9 +90,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
   }
 
-  let body: CoachRequestBody | undefined;
+  let body;
   try {
-    body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as CoachRequestBody;
+    body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
   } catch {
     return res.status(400).json({ error: 'Invalid JSON request body.' });
   }
@@ -155,9 +128,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const text = response.text?.trim() ?? '';
-    const parsed = JSON.parse(text) as Partial<CoachResponseBody>;
+    const parsed = JSON.parse(text);
 
-    const result: CoachResponseBody = {
+    const result = {
       headline: parsed.headline?.trim() || 'Coach Insight',
       explanation: parsed.explanation?.trim() || 'Review the suggested Stockfish continuation carefully.',
       tacticalTheme: parsed.tacticalTheme?.trim() || 'Positional Play',
