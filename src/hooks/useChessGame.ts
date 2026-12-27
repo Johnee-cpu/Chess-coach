@@ -7,6 +7,17 @@ import {
   type PositionAnalysis,
 } from '../engine/stockfishWorker';
 import { requestCoachFeedback, type CoachAnalyzeRequest } from '../coach/coachService';
+import {
+  createRoom as createSupabaseRoom,
+  getAssignedColor,
+  getOrCreatePlayerId,
+  joinRoom as joinSupabaseRoom,
+  resetOnlineRoom,
+  resignOnlineRoom,
+  submitOnlineMove,
+  subscribeToRoom,
+  type ChessRoom,
+} from '../multiplayer/roomService';
 import type {
   ChatMessage,
   CoachInsight,
@@ -183,7 +194,10 @@ export function useChessGame() {
 
   const gameRef = useRef<Chess>(new Chess());
   const wsRef = useRef<WebSocket | null>(null);
-  const clientIdRef = useRef<string>(getOrCreateClientId());
+  const onlineRoomRef = useRef<ChessRoom | null>(null);
+  const unsubscribeRoomRef = useRef<(() => void) | null>(null);
+  const reviewedRoomIdRef = useRef<string | null>(null);
+  const clientIdRef = useRef<string>(getOrCreatePlayerId());
   const botTimerRef = useRef<number | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
   const evalReqIdRef = useRef<number>(0);
@@ -696,21 +710,21 @@ export function useChessGame() {
       if (!validated) return false;
 
       if (activeMode === 'online') {
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(
-            JSON.stringify({
-              type: 'room:move',
-              clientId: clientIdRef.current,
-              from,
-              to,
-              promotion,
-            }),
-          );
-          setSelectedSquare(null);
-          setPendingPromotion(null);
-          return true;
-        }
-        return false;
+        const currentRoom = onlineRoomRef.current;
+        if (!currentRoom) return false;
+        setSelectedSquare(null);
+        setPendingPromotion(null);
+        void submitOnlineMove(currentRoom, from, to, promotion, clientIdRef.current)
+          .then((updatedRoom) => {
+            onlineRoomRef.current = updatedRoom;
+          })
+          .catch((err) => {
+            setRoomState((prev) => ({
+              ...prev,
+              error: err instanceof Error ? err.message : 'Failed to submit move.',
+            }));
+          });
+        return true;
       }
 
       const executed = game.move({ from, to, promotion });
@@ -870,46 +884,46 @@ export function useChessGame() {
     [attemptMove],
   );
 
-  const syncFromServerRoom = useCallback(
-    (payload: {
-      room: {
-        code: string;
-        fen: string;
-        pgn: string;
-        history: Move[];
-        lastMove: { from: string; to: string; san: string } | null;
-        resignedBy: PlayerColor | null;
-        whiteConnected: boolean;
-        blackConnected: boolean;
-        spectatorCount: number;
-      };
-      assignedColor: PlayerColor | 'spectator';
-      type: string;
-    }) => {
-      const { room, assignedColor, type } = payload;
+  const syncFromSupabaseRoom = useCallback(
+    (room: ChessRoom, isMoveEvent: boolean) => {
+      onlineRoomRef.current = room;
+      const assignedColor = getAssignedColor(room, clientIdRef.current);
+
       setRoomState({
         status: 'connected',
-        roomCode: room.code,
+        roomCode: room.room_code,
         assignedColor,
-        whiteConnected: room.whiteConnected,
-        blackConnected: room.blackConnected,
-        spectatorCount: room.spectatorCount,
+        whiteConnected: Boolean(room.white_player_id),
+        blackConnected: Boolean(room.black_player_id),
+        spectatorCount: 0,
         error: null,
-        resignedBy: room.resignedBy,
+        resignedBy: room.resigned_by,
       });
 
       if (assignedColor === 'b') setOrientation('black');
       else if (assignedColor === 'w') setOrientation('white');
 
-      // Rebuild game and move records from authoritative server history
+      // Rebuild game and move records from authoritative PGN/FEN
       const rebuilt = new Chess();
+      try {
+        if (room.pgn && room.pgn.trim().length > 0) {
+          rebuilt.loadPgn(room.pgn);
+        } else if (room.fen) {
+          rebuilt.load(room.fen);
+        }
+      } catch {
+        rebuilt.load(room.fen);
+      }
+
+      const historyVerbose = rebuilt.history({ verbose: true });
+      const replay = new Chess();
       const newRecords: MoveRecord[] = [];
-      for (let i = 0; i < room.history.length; i++) {
-        const h = room.history[i];
-        const fenBefore = rebuilt.fen();
-        const moved = rebuilt.move({ from: h.from, to: h.to, promotion: h.promotion });
+      for (let i = 0; i < historyVerbose.length; i++) {
+        const h = historyVerbose[i];
+        const fenBefore = replay.fen();
+        const moved = replay.move({ from: h.from, to: h.to, promotion: h.promotion });
         if (!moved) break;
-        const fenAfter = rebuilt.fen();
+        const fenAfter = replay.fen();
         const prevExisting = movesRef.current[i];
         newRecords.push({
           ply: i + 1,
@@ -933,92 +947,96 @@ export function useChessGame() {
         });
       }
 
-      gameRef.current = rebuilt;
-      setLiveFen(rebuilt.fen());
-      setPgn(rebuilt.pgn());
+      const prevMoveCount = movesRef.current.length;
+      gameRef.current = replay;
+      setLiveFen(replay.fen());
+      setPgn(replay.pgn());
       setMoves(newRecords);
       setViewPly(newRecords.length);
       setSelectedSquare(null);
       setPendingPromotion(null);
       setPreviewActive(false);
 
-      if (type === 'room:moved' && room.lastMove) {
-        if (rebuilt.isGameOver()) playChessSound('end', soundRef.current);
-        else if (rebuilt.inCheck()) playChessSound('check', soundRef.current);
+      if (isMoveEvent && newRecords.length > prevMoveCount) {
+        if (replay.isGameOver()) playChessSound('end', soundRef.current);
+        else if (replay.inCheck()) playChessSound('check', soundRef.current);
         else if (newRecords[newRecords.length - 1]?.captured) playChessSound('capture', soundRef.current);
         else playChessSound('move', soundRef.current);
       }
 
-      void evaluateAndRecord(rebuilt.fen(), null, null);
+      void evaluateAndRecord(replay.fen(), null, null);
+
+      // Unlock post-game Stockfish + Gemini AI Coach review once finished
+      if (room.status === 'finished' && reviewedRoomIdRef.current !== room.id) {
+        reviewedRoomIdRef.current = room.id;
+        setIsCoachLoading(true);
+        setCoachError(null);
+        void ensureStockfish()
+          .then(async (sf) => {
+            const analysis = await sf.analyzePosition(replay.fen(), 14);
+            const line = analysisToEngineLine(analysis);
+            setCurrentEval(line);
+            const lastMove = newRecords[newRecords.length - 1];
+            const payload: CoachAnalyzeRequest = {
+              fen: replay.fen(),
+              fenBefore: lastMove?.fenBefore ?? replay.fen(),
+              lastMoveSan: lastMove?.san ?? 'End',
+              playerColor: assignedColor === 'b' ? 'b' : 'w',
+              evalBefore: line.score.display,
+              evalAfter: line.score.display,
+              classification: lastMove?.classification ?? 'good',
+              bestMoveSan: line.bestMoveSan,
+              pvSan: line.pvSan,
+              pgn: replay.pgn(),
+              mode: 'review',
+            };
+            lastCoachPayloadRef.current = payload;
+            const insight = await requestCoachFeedback(payload);
+            setCoachInsight(insight);
+          })
+          .catch((err) => {
+            setCoachError(
+              err instanceof Error ? err.message : 'Could not load post-game AI coach review.',
+            );
+          })
+          .finally(() => {
+            setIsCoachLoading(false);
+          });
+      }
     },
-    [evaluateAndRecord],
+    [ensureStockfish, evaluateAndRecord],
   );
 
-  const ensureWebSocket = useCallback((): Promise<WebSocket> => {
-    const existing = wsRef.current;
-    if (existing && existing.readyState === WebSocket.OPEN) {
-      return Promise.resolve(existing);
-    }
-
-    return new Promise((resolve, reject) => {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${protocol}//${window.location.host}/ws`;
-      const socket = new WebSocket(url);
-      wsRef.current = socket;
-
-      const onOpen = () => {
-        socket.removeEventListener('error', onError);
-        resolve(socket);
-      };
-      const onError = () => {
-        reject(new Error('Could not connect to live room server.'));
-      };
-
-      socket.addEventListener('open', onOpen, { once: true });
-      socket.addEventListener('error', onError, { once: true });
-
-      socket.addEventListener('message', (event) => {
-        try {
-          const data = JSON.parse(String(event.data));
-          if (data.type === 'room:state' || data.type === 'room:moved') {
-            syncFromServerRoom(data);
-          } else if (data.type === 'room:error') {
-            setRoomState((prev) => ({
-              ...prev,
-              status: prev.roomCode ? 'connected' : 'error',
-              error: String(data.error || 'Room error.'),
-            }));
-          } else if (data.type === 'room:left') {
-            setRoomState(INITIAL_ROOM_STATE);
-          }
-        } catch {
-          // ignore malformed messages
-        }
+  const attachRoomSubscription = useCallback(
+    (room: ChessRoom) => {
+      if (unsubscribeRoomRef.current) {
+        unsubscribeRoomRef.current();
+        unsubscribeRoomRef.current = null;
+      }
+      unsubscribeRoomRef.current = subscribeToRoom(room.id, (updatedRoom) => {
+        syncFromSupabaseRoom(updatedRoom, true);
       });
-
-      socket.addEventListener('close', () => {
-        if (wsRef.current === socket) {
-          wsRef.current = null;
-        }
-      });
-    });
-  }, [syncFromServerRoom]);
+    },
+    [syncFromSupabaseRoom],
+  );
 
   const createRoom = useCallback(
-    async (color: PlayerColor = 'w') => {
+    async (_color: PlayerColor = 'w') => {
+      reviewedRoomIdRef.current = null;
       setRoomState((prev) => ({ ...prev, status: 'connecting', error: null }));
       try {
-        const ws = await ensureWebSocket();
-        ws.send(JSON.stringify({ type: 'room:create', clientId: clientIdRef.current, color }));
+        const { room } = await createSupabaseRoom(clientIdRef.current);
+        syncFromSupabaseRoom(room, false);
+        attachRoomSubscription(room);
       } catch (err) {
         setRoomState((prev) => ({
           ...prev,
           status: 'error',
-          error: err instanceof Error ? err.message : 'Connection failed.',
+          error: err instanceof Error ? err.message : 'Could not create online room.',
         }));
       }
     },
-    [ensureWebSocket],
+    [attachRoomSubscription, syncFromSupabaseRoom],
   );
 
   const joinRoom = useCallback(
@@ -1028,38 +1046,59 @@ export function useChessGame() {
         setRoomState((prev) => ({ ...prev, error: 'Enter a valid 6-character room code.' }));
         return;
       }
+      reviewedRoomIdRef.current = null;
       setRoomState((prev) => ({ ...prev, status: 'connecting', error: null }));
       try {
-        const ws = await ensureWebSocket();
-        ws.send(JSON.stringify({ type: 'room:join', clientId: clientIdRef.current, roomCode: cleaned }));
+        const { room } = await joinSupabaseRoom(cleaned, clientIdRef.current);
+        syncFromSupabaseRoom(room, false);
+        attachRoomSubscription(room);
       } catch (err) {
         setRoomState((prev) => ({
           ...prev,
           status: 'error',
-          error: err instanceof Error ? err.message : 'Connection failed.',
+          error: err instanceof Error ? err.message : 'Could not join online room.',
         }));
       }
     },
-    [ensureWebSocket],
+    [attachRoomSubscription, syncFromSupabaseRoom],
   );
 
   const leaveRoom = useCallback(() => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'room:leave', clientId: clientIdRef.current }));
+    if (unsubscribeRoomRef.current) {
+      unsubscribeRoomRef.current();
+      unsubscribeRoomRef.current = null;
     }
+    onlineRoomRef.current = null;
+    reviewedRoomIdRef.current = null;
     setRoomState(INITIAL_ROOM_STATE);
   }, []);
 
   const resignRoom = useCallback(() => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'room:resign', clientId: clientIdRef.current }));
-    }
-  }, []);
+    const currentRoom = onlineRoomRef.current;
+    const color = roomStateRef.current.assignedColor;
+    if (!currentRoom || (color !== 'w' && color !== 'b')) return;
+    void resignOnlineRoom(currentRoom, color)
+      .then((updated) => syncFromSupabaseRoom(updated, true))
+      .catch((err) => {
+        setRoomState((prev) => ({
+          ...prev,
+          error: err instanceof Error ? err.message : 'Failed to resign.',
+        }));
+      });
+  }, [syncFromSupabaseRoom]);
 
   const newGame = useCallback(
     (swapColor?: PlayerColor) => {
-      if (modeRef.current === 'online' && roomStateRef.current.roomCode && wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'room:reset', clientId: clientIdRef.current }));
+      if (modeRef.current === 'online' && onlineRoomRef.current) {
+        reviewedRoomIdRef.current = null;
+        void resetOnlineRoom(onlineRoomRef.current)
+          .then((updated) => syncFromSupabaseRoom(updated, false))
+          .catch((err) => {
+            setRoomState((prev) => ({
+              ...prev,
+              error: err instanceof Error ? err.message : 'Failed to reset room.',
+            }));
+          });
         setCoachInsight(null);
         setCoachError(null);
         setChatMessages([]);
