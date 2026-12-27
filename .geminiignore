@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+.vite/
+.vercel/
+public/stockfish/
+*.wasm
+*.min.js
+android/
+package-lock.json
