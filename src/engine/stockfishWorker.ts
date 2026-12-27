@@ -302,3 +302,5 @@ export const analyzePosition = (
   options?: AnalyzeOptions,
 ): Promise<PositionAnalysis> => defaultInstance.analyzePosition(fen, options);
 export const dispose = (): void => defaultInstance.dispose();
+
+export { StockfishWorker as StockfishService };

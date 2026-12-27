@@ -3,6 +3,7 @@ import { TopBar } from './components/TopBar';
 import { BoardSection } from './components/BoardSection';
 import { CoachPanel } from './components/CoachPanel';
 import { PromotionModal } from './components/PromotionModal';
+import { BlunderModal } from './components/BlunderModal';
 
 export default function App() {
   const game = useChessGame();
@@ -100,6 +101,12 @@ export default function App() {
         pending={game.pendingPromotion}
         onSelect={game.confirmPromotion}
         onCancel={game.cancelPromotion}
+      />
+
+      <BlunderModal
+        blunder={game.pendingBlunder}
+        onUndo={game.undoBlunderMove}
+        onConfirm={game.confirmBlunderMove}
       />
     </div>
   );

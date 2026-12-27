@@ -75,6 +75,20 @@ export interface PendingPromotion {
   color: PlayerColor;
 }
 
+export interface PendingBlunder {
+  moveSan: string;
+  from: string;
+  to: string;
+  evalBefore: string;
+  evalAfter: string;
+  winProbLoss: number;
+  bestMoveSan: string | null;
+  pvSan: string[];
+  insight: CoachInsight | null;
+  isLoading: boolean;
+  error: string | null;
+}
+
 export interface OnlineRoomState {
   status: 'idle' | 'connecting' | 'connected' | 'error';
   roomCode: string | null;

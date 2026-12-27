@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Move, type PieceSymbol, type Square } from 'chess.js';
-import { classifyMove, createEvaluator, formatScore, type ChessEvaluator } from '../engine/evaluator';
+import { classifyMove as classifyEngineMove } from '../engine/classifyMove';
+import {
+  DEFAULT_STOCKFISH_WORKER_URL,
+  StockfishService,
+  type PositionAnalysis,
+} from '../engine/stockfishWorker';
+import { requestCoachFeedback, type CoachAnalyzeRequest } from '../coach/coachService';
 import type {
   ChatMessage,
   CoachInsight,
   EngineLine,
   GameMode,
   GameOverInfo,
+  MoveClassification,
   MoveRecord,
   OnlineRoomState,
+  PendingBlunder,
   PendingPromotion,
   PlayerColor,
 } from '../types/chess';
@@ -88,11 +96,90 @@ function buildLineSnapshots(baseFen: string, pvUci: string[]): { fen: string; fr
   return snapshots;
 }
 
-export function useChessGame() {
-  const evaluatorRef = useRef<ChessEvaluator | null>(null);
-  if (!evaluatorRef.current) {
-    evaluatorRef.current = createEvaluator();
+function formatScore(cp: number, mate: number | null): string {
+  if (mate !== null) {
+    return mate > 0 ? `M${mate}` : `-M${Math.abs(mate)}`;
   }
+  const pawns = cp / 100;
+  if (Math.abs(pawns) < 0.05) return '0.0';
+  return `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`;
+}
+
+function uciToSan(fen: string, uci: string | null): string | null {
+  if (!uci || uci.length < 4) return null;
+  try {
+    const sim = new Chess(fen);
+    const move = sim.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length > 4 ? uci[4] : undefined,
+    });
+    return move ? move.san : null;
+  } catch {
+    return null;
+  }
+}
+
+function uciPvToSan(fen: string, pvUci: string[]): string[] {
+  const result: string[] = [];
+  if (!pvUci.length) return result;
+  try {
+    const sim = new Chess(fen);
+    for (const uci of pvUci) {
+      if (uci.length < 4) break;
+      const move = sim.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        promotion: uci.length > 4 ? uci[4] : undefined,
+      });
+      if (!move) break;
+      result.push(move.san);
+    }
+  } catch {
+    return result;
+  }
+  return result;
+}
+
+function analysisToEngineLine(analysis: PositionAnalysis): EngineLine {
+  const mate = analysis.score.mate ?? null;
+  const cp = analysis.score.cp;
+  const pvUci = analysis.pv.slice(0, 6);
+  const pvSan = uciPvToSan(analysis.fen, pvUci);
+  const bestMoveSan = pvSan[0] ?? uciToSan(analysis.fen, analysis.bestMove);
+  return {
+    score: {
+      cp,
+      mate,
+      display: formatScore(cp, mate),
+    },
+    bestMoveUci: analysis.bestMove,
+    bestMoveSan,
+    pvSan,
+    pvUci,
+    depth: analysis.depth,
+  };
+}
+
+function eloToSkillLevel(elo: number): number {
+  const normalized = (elo - 400) / (2400 - 400);
+  return Math.max(0, Math.min(20, Math.round(normalized * 20)));
+}
+
+export function useChessGame() {
+  const stockfishRef = useRef<StockfishService | null>(null);
+  const stockfishReadyRef = useRef<Promise<void> | null>(null);
+
+  const ensureStockfish = useCallback(async (): Promise<StockfishService> => {
+    if (!stockfishRef.current) {
+      stockfishRef.current = new StockfishService();
+    }
+    if (!stockfishReadyRef.current) {
+      stockfishReadyRef.current = stockfishRef.current.init(DEFAULT_STOCKFISH_WORKER_URL);
+    }
+    await stockfishReadyRef.current;
+    return stockfishRef.current;
+  }, []);
 
   const gameRef = useRef<Chess>(new Chess());
   const wsRef = useRef<WebSocket | null>(null);
@@ -114,6 +201,7 @@ export function useChessGame() {
 
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [pendingBlunder, setPendingBlunder] = useState<PendingBlunder | null>(null);
   const [isBotThinking, setIsBotThinking] = useState<boolean>(false);
 
   const [currentEval, setCurrentEval] = useState<EngineLine>({
@@ -122,7 +210,7 @@ export function useChessGame() {
     bestMoveSan: 'e4',
     pvSan: ['e4', 'e5', 'Nf3', 'Nc6'],
     pvUci: ['e2e4', 'e7e5', 'g1f3', 'b8c6'],
-    depth: 2,
+    depth: 12,
   });
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
 
@@ -137,7 +225,7 @@ export function useChessGame() {
   const [coachInsight, setCoachInsight] = useState<CoachInsight | null>(null);
   const [isCoachLoading, setIsCoachLoading] = useState<boolean>(false);
   const [coachError, setCoachError] = useState<string | null>(null);
-  const lastCoachPayloadRef = useRef<Record<string, unknown> | null>(null);
+  const lastCoachPayloadRef = useRef<CoachAnalyzeRequest | null>(null);
 
   // Chat Q&A thread
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -307,31 +395,19 @@ export function useChessGame() {
     }, 3200);
   }, []);
 
-  const callCoachAnalyze = useCallback(async (payload: Record<string, unknown>, source: 'move' | 'hint', moveSan?: string) => {
+  const callCoachAnalyze = useCallback(async (payload: CoachAnalyzeRequest, source: 'move' | 'hint', moveSan?: string) => {
     lastCoachPayloadRef.current = payload;
     setIsCoachLoading(true);
     setCoachError(null);
     try {
-      const res = await fetch('/api/coach/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Could not reach the AI Coach.');
-      }
+      const insight = await requestCoachFeedback(payload);
       setCoachInsight({
-        headline: data.headline,
-        explanation: data.explanation,
-        tacticalTheme: data.tacticalTheme,
-        keySquare: data.keySquare || '',
-        followUpTip: data.followUpTip || '',
+        ...insight,
         source,
-        moveSan,
+        moveSan: moveSan ?? insight.moveSan,
       });
-      if (data.keySquare) {
-        pulseKeySquare(data.keySquare);
+      if (insight.keySquare) {
+        pulseKeySquare(insight.keySquare);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to fetch coach commentary.';
@@ -349,25 +425,49 @@ export function useChessGame() {
   }, [callCoachAnalyze]);
 
   const evaluateAndRecord = useCallback(
-    async (fenAfter: string, newMoveIndex: number | null, previousEvalLine: EngineLine | null, playedMove?: Move, fenBefore?: string, autoCoach?: boolean) => {
+    async (
+      fenAfter: string,
+      newMoveIndex: number | null,
+      previousEvalLine: EngineLine | null,
+      playedMove?: Move,
+      fenBefore?: string,
+      autoCoach?: boolean,
+      interceptBlunder?: boolean,
+    ): Promise<{ interceptedBlunder: boolean }> => {
       const reqId = ++evalReqIdRef.current;
       setIsEvaluating(true);
       try {
-        const nextLine = await evaluatorRef.current!.evaluatePosition(fenAfter, { depth: 2, maxTimeMs: 360 });
-        if (reqId !== evalReqIdRef.current) return;
+        const sf = await ensureStockfish();
+        const analysis = await sf.analyzePosition(fenAfter, { depth: 12, movetimeMs: 450 });
+        if (reqId !== evalReqIdRef.current) return { interceptedBlunder: false };
+        const nextLine = analysisToEngineLine(analysis);
         setCurrentEval(nextLine);
 
         if (newMoveIndex !== null && playedMove && fenBefore) {
           const isBestMove = previousEvalLine?.bestMoveUci === `${playedMove.from}${playedMove.to}${playedMove.promotion ?? ''}`;
           const isSacrifice = Boolean(playedMove.captured) && playedMove.piece !== 'p';
-          const { classification, centipawnLoss } = classifyMove({
-            evalBeforeCp: previousEvalLine?.score.cp ?? null,
-            evalAfterCp: nextLine.score.cp,
+          const classified = classifyEngineMove({
+            evalBefore: {
+              cp: previousEvalLine?.score.cp ?? 0,
+              mate: previousEvalLine?.score.mate ?? null,
+            },
+            evalAfter: {
+              cp: nextLine.score.cp,
+              mate: nextLine.score.mate,
+            },
             movedColor: playedMove.color,
-            san: playedMove.san,
             isBestMove,
-            isCaptureSacrifice: isSacrifice,
+            isSacrifice,
           });
+          const classification = classified.classification.toLowerCase() as MoveClassification;
+          const centipawnLoss = previousEvalLine
+            ? Math.max(
+                0,
+                playedMove.color === 'w'
+                  ? previousEvalLine.score.cp - nextLine.score.cp
+                  : nextLine.score.cp - previousEvalLine.score.cp,
+              )
+            : 0;
 
           setMoves((prev) =>
             prev.map((m, idx) =>
@@ -387,8 +487,52 @@ export function useChessGame() {
             ),
           );
 
+          const evalBeforeStr = previousEvalLine
+            ? formatScore(previousEvalLine.score.cp, previousEvalLine.score.mate)
+            : '0.0';
+          const pvSan = previousEvalLine?.pvSan ?? nextLine.pvSan;
+          const bestMoveSan = previousEvalLine?.bestMoveSan ?? nextLine.bestMoveSan;
+
+          if (interceptBlunder && modeRef.current === 'coach' && classification === 'blunder') {
+            setPendingBlunder({
+              moveSan: playedMove.san,
+              from: playedMove.from,
+              to: playedMove.to,
+              evalBefore: evalBeforeStr,
+              evalAfter: nextLine.score.display,
+              winProbLoss: classified.winProbLoss,
+              bestMoveSan,
+              pvSan,
+              insight: null,
+              isLoading: true,
+              error: null,
+            });
+            void requestCoachFeedback({
+              fen: fenAfter,
+              pgn: gameRef.current.pgn(),
+              lastMoveSan: playedMove.san,
+              lastMoveFrom: playedMove.from,
+              lastMoveTo: playedMove.to,
+              playedBy: playedMove.color,
+              classification,
+              evalBefore: evalBeforeStr,
+              evalAfter: nextLine.score.display,
+              bestMoveSan,
+              pv: pvSan,
+              isHint: false,
+              isBlunderIntercept: true,
+            })
+              .then((insight) => {
+                setPendingBlunder((prev) => (prev ? { ...prev, insight, isLoading: false } : null));
+              })
+              .catch((err) => {
+                const msg = err instanceof Error ? err.message : 'Unable to fetch blunder explanation.';
+                setPendingBlunder((prev) => (prev ? { ...prev, error: msg, isLoading: false } : null));
+              });
+            return { interceptedBlunder: true };
+          }
+
           if (autoCoach && modeRef.current === 'coach') {
-            const evalBeforeStr = previousEvalLine ? formatScore(previousEvalLine.score.cp, previousEvalLine.score.mate) : '0.0';
             void callCoachAnalyze(
               {
                 fen: fenAfter,
@@ -400,8 +544,8 @@ export function useChessGame() {
                 classification,
                 evalBefore: evalBeforeStr,
                 evalAfter: nextLine.score.display,
-                bestMoveSan: previousEvalLine?.bestMoveSan ?? nextLine.bestMoveSan,
-                bestLineSan: previousEvalLine?.pvSan ?? nextLine.pvSan,
+                bestMoveSan,
+                pv: pvSan,
                 isHint: false,
               },
               'move',
@@ -409,13 +553,16 @@ export function useChessGame() {
             );
           }
         }
+        return { interceptedBlunder: false };
+      } catch {
+        return { interceptedBlunder: false };
       } finally {
         if (reqId === evalReqIdRef.current) {
           setIsEvaluating(false);
         }
       }
     },
-    [callCoachAnalyze],
+    [callCoachAnalyze, ensureStockfish],
   );
 
   // Schedule bot move when it's the bot's turn in Coach or Bot mode
@@ -444,13 +591,17 @@ export function useChessGame() {
     }
 
     setIsBotThinking(true);
-    const delay = 480 + Math.floor(Math.random() * 280);
+    const delay = 360 + Math.floor(Math.random() * 240);
     botTimerRef.current = window.setTimeout(async () => {
       try {
         const fenBefore = gameRef.current.fen();
         const prevEval = currentEvalRef.current;
-        const botMove = await evaluatorRef.current!.chooseBotMove(fenBefore, botEloRef.current);
-        if (!botMove) {
+        const sf = await ensureStockfish();
+        await sf.setSkillLevel(eloToSkillLevel(botEloRef.current));
+        const botAnalysis = await sf.analyzePosition(fenBefore, { depth: 8, movetimeMs: 400 });
+        await sf.setFullStrength();
+        const uci = botAnalysis.bestMove;
+        if (!uci || uci.length < 4) {
           setIsBotThinking(false);
           return;
         }
@@ -461,9 +612,9 @@ export function useChessGame() {
         }
 
         const executed = gameRef.current.move({
-          from: botMove.from,
-          to: botMove.to,
-          promotion: botMove.promotion,
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          promotion: uci.length > 4 ? (uci[4] as PieceSymbol) : undefined,
         });
         if (!executed) {
           setIsBotThinking(false);
@@ -602,12 +753,18 @@ export function useChessGame() {
       else playChessSound('move', soundRef.current);
 
       const shouldAutoCoach = activeMode === 'coach';
-      void evaluateAndRecord(fenAfter, ply - 1, prevEval, executed, fenBefore, shouldAutoCoach).then(() => {
-        // Trigger bot reply if playing vs Bot
-      });
-
-      // Trigger bot move in parallel after quick delay
-      triggerBotMoveIfNeeded();
+      if (shouldAutoCoach) {
+        void evaluateAndRecord(fenAfter, ply - 1, prevEval, executed, fenBefore, true, true).then(
+          ({ interceptedBlunder }) => {
+            if (!interceptedBlunder) {
+              triggerBotMoveIfNeeded();
+            }
+          },
+        );
+      } else {
+        void evaluateAndRecord(fenAfter, ply - 1, prevEval, executed, fenBefore, false, false);
+        triggerBotMoveIfNeeded();
+      }
       return true;
     },
     [isViewingLatest, previewActive, gameOver, evaluateAndRecord, triggerBotMoveIfNeeded],
@@ -1028,6 +1185,41 @@ export function useChessGame() {
     void evaluateAndRecord(fen, null, null);
   }, [evaluateAndRecord]);
 
+  const undoBlunderMove = useCallback(() => {
+    setPendingBlunder(null);
+    if (movesRef.current.length === 0) return;
+    if (botTimerRef.current) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+    setIsBotThinking(false);
+    const game = gameRef.current;
+    game.undo();
+    const updatedMoves = movesRef.current.slice(0, -1);
+    const fen = game.fen();
+    setLiveFen(fen);
+    setPgn(game.pgn());
+    setMoves(updatedMoves);
+    setViewPly(updatedMoves.length);
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setPreviewActive(false);
+    setPreviewStep(0);
+    void evaluateAndRecord(fen, null, null);
+  }, [evaluateAndRecord]);
+
+  const confirmBlunderMove = useCallback(() => {
+    const blunder = pendingBlunder;
+    setPendingBlunder(null);
+    if (blunder?.insight) {
+      setCoachInsight(blunder.insight);
+      if (blunder.insight.keySquare) {
+        pulseKeySquare(blunder.insight.keySquare);
+      }
+    }
+    triggerBotMoveIfNeeded();
+  }, [pendingBlunder, pulseKeySquare, triggerBotMoveIfNeeded]);
+
   const flipBoard = useCallback(() => {
     setOrientation((prev) => (prev === 'white' ? 'black' : 'white'));
   }, []);
@@ -1059,7 +1251,9 @@ export function useChessGame() {
 
   const requestHint = useCallback(async () => {
     const targetFen = viewedFen;
-    const evalLine = await evaluatorRef.current!.evaluatePosition(targetFen, { depth: 3, maxTimeMs: 420 });
+    const sf = await ensureStockfish();
+    const analysis = await sf.analyzePosition(targetFen, { depth: 12, movetimeMs: 450 });
+    const evalLine = analysisToEngineLine(analysis);
     setCurrentEval(evalLine);
 
     if (evalLine.bestMoveUci && evalLine.bestMoveUci.length >= 4) {
@@ -1072,14 +1266,13 @@ export function useChessGame() {
         pgn,
         evalAfter: evalLine.score.display,
         bestMoveSan: evalLine.bestMoveSan,
-        bestLineSan: evalLine.pvSan,
-        sideToMove: new Chess(targetFen).turn(),
+        pv: evalLine.pvSan,
         isHint: true,
       },
       'hint',
       evalLine.bestMoveSan ?? undefined,
     );
-  }, [viewedFen, pgn, callCoachAnalyze, pulseKeySquare]);
+  }, [viewedFen, pgn, callCoachAnalyze, pulseKeySquare, ensureStockfish]);
 
   const sendCoachQuestion = useCallback(
     async (rawQuestion: string) => {
@@ -1150,7 +1343,7 @@ export function useChessGame() {
       if (botTimerRef.current) window.clearTimeout(botTimerRef.current);
       if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
       if (wsRef.current) wsRef.current.close();
-      evaluatorRef.current?.dispose();
+      stockfishRef.current?.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1191,6 +1384,9 @@ export function useChessGame() {
     pendingPromotion,
     confirmPromotion,
     cancelPromotion,
+    pendingBlunder,
+    undoBlunderMove,
+    confirmBlunderMove,
     handleSquareClick,
     handlePieceDrop,
     canInteractWithPiece,
