@@ -11,13 +11,15 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CoachInsight,
   EngineScore,
   GameMode,
   GameOverInfo,
+  MoveRecord,
   OnlineRoomState,
   PlayerColor,
 } from '../types/chess';
-import { getCapturedPieces, getEloLabel, PIECE_UNICODE } from '../utils/chessHelpers';
+import { CLASSIFICATION_META, getCapturedPieces, getEloLabel, PIECE_UNICODE } from '../utils/chessHelpers';
 import { EvalBar } from './EvalBar';
 import { OnlineRoomBar } from './OnlineRoomBar';
 
@@ -47,6 +49,8 @@ interface BoardSectionProps {
   previewArrow: Arrow | null;
   previewMoveSan: string | null;
   isCoachLoading: boolean;
+  coachInsight: CoachInsight | null;
+  activeMoveRecord: MoveRecord | null;
   roomState: OnlineRoomState;
   canUndo: boolean;
   onSquareClick: (square: string) => void;
@@ -63,7 +67,16 @@ interface BoardSectionProps {
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onResignRoom: () => void;
+  onOpenDrawer: () => void;
+  onSendQuestion: (q: string) => void;
+  theme?: string;
 }
+
+const PRESET_CHIPS = [
+  { label: 'Plan?', question: 'What is my main plan here?' },
+  { label: 'Threats?', question: 'Any threats I should watch?' },
+  { label: 'Improve?', question: 'Which piece needs improving?' },
+];
 
 export function BoardSection({
   mode,
@@ -91,6 +104,8 @@ export function BoardSection({
   previewArrow,
   previewMoveSan,
   isCoachLoading,
+  coachInsight,
+  activeMoveRecord,
   roomState,
   canUndo,
   onSquareClick,
@@ -107,6 +122,9 @@ export function BoardSection({
   onJoinRoom,
   onLeaveRoom,
   onResignRoom,
+  onOpenDrawer,
+  onSendQuestion,
+  theme = 'Knightline Slate',
 }: BoardSectionProps) {
   const captured = useMemo(() => getCapturedPieces(displayFen), [displayFen]);
 
@@ -187,7 +205,7 @@ export function BoardSection({
     const isThinkingHere = isBotThinking && color !== playerColor && (mode === 'coach' || mode === 'bot');
 
     return (
-      <div className="flex items-center justify-between gap-2 px-1 py-1.5">
+      <div className="flex items-center justify-between gap-2 px-1 py-1.5 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={`h-3 w-3 rounded-sm border shrink-0 ${
@@ -199,7 +217,7 @@ export function BoardSection({
             {getPlayerLabel(color)}
           </span>
           {isThinkingHere && (
-            <span className="text-xs text-amber-300 whitespace-nowrap">Thinking…</span>
+            <span className="text-xs text-amber-300 whitespace-nowrap animate-pulse">Thinking…</span>
           )}
           {!isThinkingHere && isActiveTurn && (
             <span className="text-xs text-slate-400 whitespace-nowrap">To move</span>
@@ -223,199 +241,195 @@ export function BoardSection({
     );
   };
 
+  const classMeta = activeMoveRecord?.classification ? CLASSIFICATION_META[activeMoveRecord.classification] : null;
+
   return (
-    <section className="flex flex-col gap-2.5 w-full min-w-0">
-      {mode === 'online' && (
-        <OnlineRoomBar
-          roomState={roomState}
-          onCreateRoom={onCreateRoom}
-          onJoinRoom={onJoinRoom}
-          onLeaveRoom={onLeaveRoom}
-          onResignRoom={onResignRoom}
-          isGameOver={Boolean(gameOver)}
-        />
-      )}
-
-      {/* Mobile horizontal evaluation bar */}
-      <div className="lg:hidden px-0.5">
-        <EvalBar score={score} orientation={orientation} layout="horizontal" isEvaluating={isEvaluating} />
+    <section className="flex-1 flex flex-col w-full min-w-0 h-full">
+      <div className="shrink-0">
+        {mode === 'online' && (
+          <OnlineRoomBar
+            roomState={roomState}
+            onCreateRoom={onCreateRoom}
+            onJoinRoom={onJoinRoom}
+            onLeaveRoom={onLeaveRoom}
+            onResignRoom={onResignRoom}
+            isGameOver={Boolean(gameOver)}
+          />
+        )}
       </div>
 
-      {/* Board + Desktop vertical EvalBar */}
-      <div className="flex items-stretch gap-3 w-full">
-        <div className="hidden lg:flex">
-          <EvalBar score={score} orientation={orientation} layout="vertical" isEvaluating={isEvaluating} />
+      {/* Board Container — Fixed at the top on mobile */}
+      <div className="flex flex-col w-full shrink-0">
+        {/* Mobile horizontal evaluation bar */}
+        <div className="lg:hidden px-0.5 mb-1 shrink-0">
+          <EvalBar score={score} orientation={orientation} layout="horizontal" isEvaluating={isEvaluating} />
         </div>
 
-        <div className="flex-1 min-w-0 flex flex-col">
-          {renderPlayerStrip(topColor)}
+        <div className="flex items-stretch gap-3 w-full">
+          <div className="hidden lg:flex shrink-0">
+            <EvalBar score={score} orientation={orientation} layout="vertical" isEvaluating={isEvaluating} />
+          </div>
 
-          {/* Chessboard Container — full width on mobile portrait, crisp square */}
-          <div className="relative w-full aspect-square rounded-xl overflow-hidden border border-slate-700/80 shadow-2xl shadow-black/40 bg-slate-900">
-            <Chessboard
-              options={{
-                id: 'knightline-board',
-                position: displayFen,
-                boardOrientation: orientation,
-                allowDragging: !previewActive && isViewingLatest && !gameOver && !isBotThinking,
-                allowDrawingArrows: true,
-                showNotation: true,
-                animationDurationInMs: 180,
-                arrows,
-                squareStyles,
-                darkSquareStyle: { backgroundColor: '#426072' },
-                lightSquareStyle: { backgroundColor: '#e5e7eb' },
-                darkSquareNotationStyle: {
-                  color: '#e5e7eb',
-                  fontFamily: 'JetBrains Mono, monospace',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                },
-                lightSquareNotationStyle: {
-                  color: '#334c5c',
-                  fontFamily: 'JetBrains Mono, monospace',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                },
-                dropSquareStyle: {
-                  boxShadow: 'inset 0 0 0 3px #f59e0b',
-                },
-                boardStyle: {
-                  borderRadius: '0px',
-                },
-                canDragPiece: ({ piece }) => {
-                  const color = piece.pieceType.startsWith('w') ? 'w' : 'b';
-                  return canDragPiece(color);
-                },
-                onPieceDrop: ({ sourceSquare, targetSquare }) =>
-                  onPieceDrop(sourceSquare, targetSquare),
-                onSquareClick: ({ square }) => onSquareClick(square),
-              }}
-            />
+          <div className="flex-1 min-w-0 flex flex-col">
+            {renderPlayerStrip(topColor)}
 
-            {/* End of Game Banner Overlay */}
-            {gameOver && !previewActive && isViewingLatest && (
-              <div className="absolute inset-x-3 bottom-3 sm:inset-x-6 sm:bottom-6 rounded-xl border border-slate-600/80 bg-slate-950/92 backdrop-blur-md p-4 shadow-2xl flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-slate-50">{gameOver.title}</h2>
-                  <p className="text-xs text-slate-300 mt-0.5">{gameOver.reason}</p>
+            {/* Chessboard Container — stationary and full width */}
+            <div className="relative w-full aspect-square overflow-hidden bg-slate-900 shrink-0">
+              <Chessboard
+                options={{
+                  id: 'knightline-board',
+                  position: displayFen,
+                  boardOrientation: orientation,
+                  allowDragging: !previewActive && isViewingLatest && !gameOver && !isBotThinking,
+                  allowDrawingArrows: true,
+                  showNotation: true,
+                  animationDurationInMs: 180,
+                  arrows,
+                  squareStyles,
+                  darkSquareStyle: { backgroundColor: '#426072' },
+                  lightSquareStyle: { backgroundColor: '#e5e7eb' },
+                  darkSquareNotationStyle: {
+                    color: '#e5e7eb',
+                    fontFamily: 'JetBrains Mono, monospace',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                  },
+                  lightSquareNotationStyle: {
+                    color: '#334c5c',
+                    fontFamily: 'JetBrains Mono, monospace',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                  },
+                  dropSquareStyle: {
+                    boxShadow: 'inset 0 0 0 3px #f59e0b',
+                  },
+                  boardStyle: {
+                    borderRadius: '0px',
+                  },
+                  canDragPiece: ({ piece }) => {
+                    const color = piece.pieceType.startsWith('w') ? 'w' : 'b';
+                    return canDragPiece(color);
+                  },
+                  onPieceDrop: ({ sourceSquare, targetSquare }) =>
+                    onPieceDrop(sourceSquare, targetSquare),
+                  onSquareClick: ({ square }) => onSquareClick(square),
+                }}
+              />
+
+              {/* End of Game Banner Overlay */}
+              {gameOver && !previewActive && isViewingLatest && (
+                <div className="absolute inset-x-3 bottom-3 sm:inset-x-6 sm:bottom-6 rounded-xl border border-slate-600/80 bg-slate-950/92 backdrop-blur-md p-4 shadow-2xl flex flex-wrap items-center justify-between gap-3 z-10">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-50">{gameOver.title}</h2>
+                    <p className="text-xs text-slate-300 mt-0.5">{gameOver.reason}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onNewGame}
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-slate-950 hover:bg-amber-400 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Play Again
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onNewGame}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-slate-950 hover:bg-amber-400 transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  Play Again
-                </button>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          {renderPlayerStrip(bottomColor)}
+            {renderPlayerStrip(bottomColor)}
+          </div>
         </div>
       </div>
 
-      {/* Preview Mode Strip when stepping through Suggested Better Line */}
-      {previewActive && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-          <div className="flex items-center gap-2 text-xs text-amber-100">
-            <span className="font-semibold">Previewing line</span>
-            <span className="text-amber-500/60" aria-hidden="true">·</span>
-            <span className="font-mono">
-              Step {previewStep + 1}/{previewTotal}
-              {previewMoveSan ? ` (${previewMoveSan})` : ''}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={previewStep <= 0}
-              onClick={() => onStepPreview(-1)}
-              aria-label="Previous preview move"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-500/35 bg-slate-900 text-amber-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              disabled={previewStep >= previewTotal - 1}
-              onClick={() => onStepPreview(1)}
-              aria-label="Next preview move"
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-500/35 bg-slate-900 text-amber-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onExitPreview}
-              className="inline-flex h-9 items-center gap-1 rounded-lg bg-slate-900 border border-slate-700 px-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-              Exit
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Historical Position Banner */}
-      {!isViewingLatest && !previewActive && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs">
-          <span className="text-slate-300">
-            Reviewing move <span className="font-mono text-slate-100">{viewPly}</span> of{' '}
-            <span className="font-mono text-slate-100">{totalPlies}</span>
-          </span>
+      {/* Action and Coach Bars — Scrollable area below board on mobile */}
+      <div className="flex-1 overflow-y-auto lg:overflow-visible">
+        {/* Compact single-row action bar */}
+        <div className="flex items-center gap-2 px-2.5 py-2 shrink-0 overflow-x-auto no-scrollbar">
           <button
-            type="button"
-            onClick={onJumpToLive}
-            className="min-h-[34px] rounded-lg bg-slate-800 px-3 font-medium text-amber-300 hover:bg-slate-700 transition-colors cursor-pointer"
+            onClick={onNewGame}
+            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
           >
-            Back to Live
+            <RotateCcw className="h-4 w-4" />
+            <span className="text-[10px] font-medium">New</span>
           </button>
-        </div>
-      )}
-
-      {/* Quick Action Bar — >= 44px touch targets for Android portrait */}
-      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-0.5">
-        <button
-          type="button"
-          onClick={onNewGame}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3.5 text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-        >
-          <RotateCcw className="h-4 w-4 text-slate-400" />
-          New Game
-        </button>
-
-        <button
-          type="button"
-          onClick={onFlipBoard}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3.5 text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-        >
-          <FlipVertical2 className="h-4 w-4 text-slate-400" />
-          Flip Board
-        </button>
-
-        {mode !== 'online' && (
           <button
-            type="button"
+            onClick={onFlipBoard}
+            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
+          >
+            <FlipVertical2 className="h-4 w-4" />
+            <span className="text-[10px] font-medium">Flip</span>
+          </button>
+          <button
             disabled={!canUndo}
             onClick={onUndo}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3.5 text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-30"
           >
-            <Undo2 className="h-4 w-4 text-slate-400" />
-            Undo
+            <Undo2 className="h-4 w-4" />
+            <span className="text-[10px] font-medium">Undo</span>
           </button>
-        )}
+          <button
+            disabled={isCoachLoading || Boolean(gameOver)}
+            onClick={onAskHint}
+            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold"
+          >
+            <Lightbulb className="h-4 w-4" />
+            <span className="text-[10px]">{isCoachLoading ? '...' : 'Hint'}</span>
+          </button>
+        </div>
 
-        <button
-          type="button"
-          disabled={isCoachLoading || Boolean(gameOver)}
-          onClick={onAskHint}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap sm:ml-auto col-span-2 sm:col-span-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+        {/* Docked 2-line bottom Coach Bar */}
+        <div
+          className="mx-2.5 mb-4 rounded-2xl bg-slate-900/80 border border-slate-800 p-3 flex flex-col gap-2.5 cursor-pointer hover:bg-slate-800/80 transition-colors"
+          onClick={onOpenDrawer}
         >
-          <Lightbulb className="h-4 w-4" />
-          {isCoachLoading ? 'Thinking…' : 'Ask Coach for Hint'}
-        </button>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              {classMeta && (
+                <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${classMeta.dotColor} bg-slate-950/50`}>
+                  {classMeta.symbol}
+                </span>
+              )}
+              <h4 className="text-sm font-bold text-slate-50 truncate">
+                {isCoachLoading ? 'Coach is thinking...' : coachInsight?.headline || 'Ready for your move'}
+              </h4>
+            </div>
+            <span className="text-[10px] font-mono text-slate-500 shrink-0">AI COACH</span>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {PRESET_CHIPS.map((chip) => (
+              <button
+                key={chip.label}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSendQuestion(chip.question);
+                }}
+                className="shrink-0 px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-300 hover:text-white"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Historical/Preview Banner overlays in the scrollable area if active */}
+        <div className="px-2.5 space-y-2 pb-4 lg:hidden">
+          {previewActive && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+              <span className="text-xs text-amber-100 font-mono">Step {previewStep + 1}/{previewTotal}</span>
+              <div className="flex gap-1">
+                <button onClick={() => onStepPreview(-1)} className="h-8 w-8 flex items-center justify-center rounded-lg bg-slate-800 border border-slate-700"><ChevronLeft className="h-4 w-4" /></button>
+                <button onClick={() => onStepPreview(1)} className="h-8 w-8 flex items-center justify-center rounded-lg bg-slate-800 border border-slate-700"><ChevronRight className="h-4 w-4" /></button>
+                <button onClick={onExitPreview} className="px-2 text-xs font-medium bg-slate-800 border border-slate-700 rounded-lg">Exit</button>
+              </div>
+            </div>
+          )}
+          {!isViewingLatest && !previewActive && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs">
+              <span className="text-slate-300">Move {viewPly} of {totalPlies}</span>
+              <button onClick={onJumpToLive} className="text-amber-300 font-medium">Back to Live</button>
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );

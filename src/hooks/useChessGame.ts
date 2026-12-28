@@ -979,7 +979,6 @@ export function useChessGame() {
             const lastMove = newRecords[newRecords.length - 1];
             const payload: CoachAnalyzeRequest = {
               fen: replay.fen(),
-              fenBefore: lastMove?.fenBefore ?? replay.fen(),
               lastMoveSan: lastMove?.san ?? 'End',
               playerColor: assignedColor === 'b' ? 'b' : 'w',
               evalBefore: line.score.display,
@@ -1227,14 +1226,30 @@ export function useChessGame() {
   const undoBlunderMove = useCallback(() => {
     setPendingBlunder(null);
     if (movesRef.current.length === 0) return;
+
     if (botTimerRef.current) {
       window.clearTimeout(botTimerRef.current);
       botTimerRef.current = null;
     }
     setIsBotThinking(false);
+
     const game = gameRef.current;
-    game.undo();
-    const updatedMoves = movesRef.current.slice(0, -1);
+    // If it's currently the player's turn, it means the bot already replied to the blunder.
+    // We need to undo twice (bot move + player blunder).
+    // If it's the bot's turn (or player turn but no bot reply yet), undo once.
+    const botColor: PlayerColor = playerColorRef.current === 'w' ? 'b' : 'w';
+    const undoCount =
+      (modeRef.current === 'coach' || modeRef.current === 'bot') &&
+      game.turn() === playerColorRef.current &&
+      movesRef.current.length >= 2
+        ? 2
+        : 1;
+
+    for (let i = 0; i < undoCount; i++) {
+      game.undo();
+    }
+
+    const updatedMoves = movesRef.current.slice(0, Math.max(0, movesRef.current.length - undoCount));
     const fen = game.fen();
     setLiveFen(fen);
     setPgn(game.pgn());
@@ -1244,6 +1259,9 @@ export function useChessGame() {
     setPendingPromotion(null);
     setPreviewActive(false);
     setPreviewStep(0);
+    setCoachInsight(null);
+    setHighlightedKeySquare(null);
+
     void evaluateAndRecord(fen, null, null);
   }, [evaluateAndRecord]);
 

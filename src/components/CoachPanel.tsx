@@ -10,7 +10,9 @@ import {
   EyeOff,
   Lightbulb,
   RefreshCw,
+  RotateCcw,
   Send,
+  X,
 } from 'lucide-react';
 import type { ChatMessage, CoachInsight, MoveRecord } from '../types/chess';
 import { CLASSIFICATION_META, groupMovesIntoPairs } from '../utils/chessHelpers';
@@ -40,6 +42,8 @@ interface CoachPanelProps {
   onRetryCoach: () => void;
   onAskHint: () => void;
   onSendQuestion: (question: string) => void;
+  onCloseDrawer?: () => void;
+  onUndoBlunder?: () => void;
 }
 
 const STARTER_PROMPTS = [
@@ -84,6 +88,8 @@ export function CoachPanel({
   onRetryCoach,
   onAskHint,
   onSendQuestion,
+  onCloseDrawer,
+  onUndoBlunder,
 }: CoachPanelProps) {
   const [question, setQuestion] = useState('');
   const [activePrompt, setActivePrompt] = useState<string | null>(null);
@@ -114,22 +120,35 @@ export function CoachPanel({
     e.preventDefault();
     const trimmed = question.trim();
     if (!trimmed || isChatLoading) return;
-    setActivePrompt(STARTER_PROMPTS.includes(trimmed) ? trimmed : null);
+    setActivePrompt(null);
     onSendQuestion(trimmed);
     setQuestion('');
   };
 
   const formattedLine = formatLineWithNumbers(suggestedLine.san, suggestedLine.startPly);
 
+  // Filter out redundant user messages if they match the active coach answer
+  const displayChat = chatMessages.filter((msg, idx, arr) => {
+    if (msg.role === 'user' && STARTER_PROMPTS.includes(msg.text)) {
+      // If the next message is a coach response to this prompt, we might want to hide the user message
+      // for a "clean" look as requested.
+      const next = arr[idx + 1];
+      if (next && next.role === 'coach') return false;
+    }
+    return true;
+  });
+
+  const isBlunder = classification === 'blunder' || classification === 'mistake';
+
   return (
     <aside
       aria-label="AI Chess Coach"
-      className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/95 overflow-hidden h-full lg:max-h-[calc(100vh-140px)]"
+      className="flex flex-col bg-slate-900 overflow-hidden h-full lg:rounded-2xl lg:border lg:border-slate-800"
     >
       {/* Top Panel Header: Title + Move Classification Badge */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <h2 className="text-base font-semibold text-slate-50 whitespace-nowrap">AI Chess Coach</h2>
+          <h2 className="text-base font-bold text-slate-50 whitespace-nowrap">AI Chess Coach</h2>
           {activeMoveRecord && (
             <>
               <span className="text-slate-600" aria-hidden="true">·</span>
@@ -141,24 +160,31 @@ export function CoachPanel({
           )}
         </div>
 
-        {classMeta ? (
-          <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {classMeta && (
             <span
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${classMeta.className}`}
             >
               <span className="font-mono" aria-hidden="true">{classMeta.symbol}</span>
               <span>{classMeta.label}</span>
             </span>
-          </div>
-        ) : (
-          <span className="text-xs text-slate-500 whitespace-nowrap">Ready</span>
-        )}
+          )}
+          {onCloseDrawer && (
+            <button
+              onClick={onCloseDrawer}
+              className="lg:hidden p-1 text-slate-400 hover:text-white"
+              aria-label="Close drawer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Scrollable Main Content (Commentary + Suggested Line + Move History + Chat) */}
+      {/* Scrollable Main Content */}
       <div className="flex-1 overflow-y-auto slate-scroll divide-y divide-slate-800/80">
         {/* 1. Coach Commentary Card */}
-        <div className="p-4 space-y-3">
+        <div className="p-4 space-y-4">
           {isCoachLoading ? (
             <div className="space-y-2.5 py-1" aria-live="polite">
               <div className="h-4 w-3/5 rounded bg-slate-800 animate-pulse" />
@@ -182,9 +208,9 @@ export function CoachPanel({
               </button>
             </div>
           ) : coachInsight ? (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
-                <h3 className="text-[15px] font-semibold text-slate-50 leading-snug">
+                <h3 className="text-base font-bold text-slate-50 leading-snug">
                   {coachInsight.headline}
                 </h3>
                 {evalBeforeStr && activeMoveRecord?.evalDisplay && coachInsight.source !== 'hint' && (
@@ -198,7 +224,16 @@ export function CoachPanel({
                 {coachInsight.explanation}
               </p>
 
-              {/* Unboxed clean metadata row with typographic separators */}
+              {isBlunder && onUndoBlunder && (
+                <button
+                  onClick={onUndoBlunder}
+                  className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 active:scale-[0.98] transition-transform"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Undo Blunder & Retry
+                </button>
+              )}
+
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400 pt-0.5">
                 <span className="text-slate-300 font-medium">{coachInsight.tacticalTheme}</span>
                 {coachInsight.keySquare && (
@@ -206,7 +241,7 @@ export function CoachPanel({
                     <span aria-hidden="true">·</span>
                     <button
                       type="button"
-                      onClick={() => onHighlightKeySquare(coachInsight.keySquare)}
+                      onClick={() => onHighlightKeySquare(coachInsight.keySquare!)}
                       className="inline-flex items-center gap-1 font-mono text-cyan-300 hover:text-cyan-200 underline decoration-cyan-500/40 underline-offset-2 cursor-pointer"
                     >
                       <Compass className="h-3 w-3" />
@@ -229,7 +264,7 @@ export function CoachPanel({
               </h3>
               <p className="text-xs leading-relaxed text-slate-400">
                 In Coach Mode, I’ll comment on every move you play, classify inaccuracies or tactics,
-                and highlight key squares directly on the board.
+                and highlight key squares.
               </p>
               <button
                 type="button"
@@ -243,7 +278,7 @@ export function CoachPanel({
           )}
         </div>
 
-        {/* 2. Suggested Better Line Pill + Preview on Board Toggle */}
+        {/* 2. Suggested Better Line */}
         <div className="px-4 py-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-400">{suggestedLine.label}</span>
@@ -258,120 +293,90 @@ export function CoachPanel({
               }`}
             >
               {previewActive ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              {previewActive ? 'Hide Preview' : 'Preview on Board'}
+              {previewActive ? 'Hide Preview' : 'Preview'}
             </button>
           </div>
 
-          <div className="rounded-full border border-slate-700/80 bg-slate-950/90 px-3.5 py-2 flex items-center gap-2 overflow-x-auto slate-scroll">
+          <div className="rounded-full border border-slate-700/80 bg-slate-950/90 px-3.5 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
             <span className="font-mono text-xs text-slate-100 whitespace-nowrap tabular-nums">
               {formattedLine || 'No continuation available'}
             </span>
           </div>
         </div>
 
-        {/* 3. Scrollable Move History List (PGN Pairs) */}
+        {/* 3. Move History */}
         <div className="px-4 py-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-400">Move History</span>
             <div className="flex items-center gap-0.5">
               <button
-                type="button"
                 disabled={viewPly <= 0}
                 onClick={() => onJumpToPly(0)}
-                aria-label="Jump to start"
-                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:text-white"
               >
                 <ChevronFirst className="h-4 w-4" />
               </button>
               <button
-                type="button"
                 disabled={viewPly <= 0}
                 onClick={() => onJumpToPly(viewPly - 1)}
-                aria-label="Previous move"
-                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:text-white"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <button
-                type="button"
                 disabled={viewPly >= moves.length}
                 onClick={() => onJumpToPly(viewPly + 1)}
-                aria-label="Next move"
-                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:text-white"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
               <button
-                type="button"
                 disabled={viewPly >= moves.length}
                 onClick={() => onJumpToPly(moves.length)}
-                aria-label="Jump to latest move"
-                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:text-white"
               >
                 <ChevronLast className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          <div className="max-h-40 overflow-y-auto slate-scroll rounded-lg bg-slate-950/60 border border-slate-800/80 p-1.5">
+          <div className="max-h-40 overflow-y-auto no-scrollbar rounded-lg bg-slate-950/60 border border-slate-800/80 p-1.5">
             {pairs.length === 0 ? (
-              <p className="px-2 py-4 text-center text-xs text-slate-500">
-                Moves will appear here as you play.
-              </p>
+              <p className="px-2 py-4 text-center text-xs text-slate-500">No moves yet.</p>
             ) : (
               <div className="space-y-0.5">
                 {pairs.map((pair) => (
-                  <div
-                    key={pair.moveNumber}
-                    className="grid grid-cols-[2.25rem_1fr_1fr] items-center gap-1 text-xs font-mono tabular-nums"
-                  >
+                  <div key={pair.moveNumber} className="grid grid-cols-[2.25rem_1fr_1fr] items-center gap-1 text-xs font-mono tabular-nums">
                     <span className="pl-1.5 text-slate-500">{pair.moveNumber}.</span>
-                    {pair.white ? (
+                    {pair.white && (
                       <button
-                        type="button"
                         onClick={() => onJumpToPly(pair.white!.ply)}
-                        className={`flex items-center justify-between gap-1 min-h-[30px] rounded-md px-2 text-left transition-colors cursor-pointer ${
-                          viewPly === pair.white.ply
-                            ? 'bg-amber-500/20 text-amber-200 font-semibold'
-                            : 'text-slate-200 hover:bg-slate-800/80'
+                        className={`min-h-[30px] rounded-md px-2 text-left flex items-center justify-between ${
+                          viewPly === pair.white.ply ? 'bg-amber-500/20 text-amber-200 font-bold' : 'text-slate-200'
                         }`}
                       >
                         <span>{pair.white.san}</span>
                         {pair.white.classification && (
-                          <span
-                            className={`text-[10px] ${CLASSIFICATION_META[pair.white.classification].dotColor}`}
-                            title={CLASSIFICATION_META[pair.white.classification].label}
-                          >
+                          <span className={`text-[10px] ${CLASSIFICATION_META[pair.white.classification].dotColor}`}>
                             {CLASSIFICATION_META[pair.white.classification].symbol}
                           </span>
                         )}
                       </button>
-                    ) : (
-                      <span />
                     )}
-
-                    {pair.black ? (
+                    {pair.black && (
                       <button
-                        type="button"
                         onClick={() => onJumpToPly(pair.black!.ply)}
-                        className={`flex items-center justify-between gap-1 min-h-[30px] rounded-md px-2 text-left transition-colors cursor-pointer ${
-                          viewPly === pair.black.ply
-                            ? 'bg-amber-500/20 text-amber-200 font-semibold'
-                            : 'text-slate-200 hover:bg-slate-800/80'
+                        className={`min-h-[30px] rounded-md px-2 text-left flex items-center justify-between ${
+                          viewPly === pair.black.ply ? 'bg-amber-500/20 text-amber-200 font-bold' : 'text-slate-200'
                         }`}
                       >
                         <span>{pair.black.san}</span>
                         {pair.black.classification && (
-                          <span
-                            className={`text-[10px] ${CLASSIFICATION_META[pair.black.classification].dotColor}`}
-                            title={CLASSIFICATION_META[pair.black.classification].label}
-                          >
+                          <span className={`text-[10px] ${CLASSIFICATION_META[pair.black.classification].dotColor}`}>
                             {CLASSIFICATION_META[pair.black.classification].symbol}
                           </span>
                         )}
                       </button>
-                    ) : (
-                      <span />
                     )}
                   </div>
                 ))}
@@ -381,38 +386,33 @@ export function CoachPanel({
           </div>
         </div>
 
-        {/* 4. Position Q&A Thread */}
-        <div className="px-4 py-3 space-y-2.5">
+        {/* 4. Position Q&A */}
+        <div className="px-4 py-3 space-y-3">
           <span className="text-xs font-medium text-slate-400">Ask About This Position</span>
 
           <div className="flex flex-wrap gap-1.5">
-            {STARTER_PROMPTS.map((prompt) => {
-              const isActive = activePrompt === prompt;
-              return (
-                <button
-                  key={prompt}
-                  type="button"
-                  disabled={isChatLoading}
-                  aria-pressed={isActive}
-                  onClick={() => {
-                    setActivePrompt(prompt);
-                    onSendQuestion(prompt);
-                  }}
-                  className={`min-h-[34px] rounded-lg border px-2.5 text-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                    isActive
-                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-200 font-medium'
-                      : 'border-slate-700/80 bg-slate-800/50 text-slate-300 hover:bg-slate-800 hover:text-slate-100'
-                  }`}
-                >
-                  {prompt}
-                </button>
-              );
-            })}
+            {STARTER_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                disabled={isChatLoading}
+                onClick={() => {
+                  setActivePrompt(prompt);
+                  onSendQuestion(prompt);
+                }}
+                className={`min-h-[34px] rounded-lg border px-2.5 text-xs transition-colors ${
+                  activePrompt === prompt
+                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
+                    : 'border-slate-700 bg-slate-800/50 text-slate-300'
+                }`}
+              >
+                {prompt}
+              </button>
+            ))}
           </div>
 
-          {(chatMessages.length > 0 || isChatLoading) && (
-            <div className="space-y-2 max-h-48 overflow-y-auto slate-scroll pr-1">
-              {chatMessages.map((msg) => (
+          {(displayChat.length > 0 || isChatLoading) && (
+            <div className="space-y-2 max-h-48 overflow-y-auto no-scrollbar pr-1">
+              {displayChat.map((msg) => (
                 <div
                   key={msg.id}
                   className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
@@ -426,9 +426,8 @@ export function CoachPanel({
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
                       {msg.keySquare && (
                         <button
-                          type="button"
                           onClick={() => onHighlightKeySquare(msg.keySquare!)}
-                          className="font-mono text-cyan-300 hover:text-cyan-200 underline decoration-cyan-500/40 underline-offset-2 cursor-pointer"
+                          className="font-mono text-cyan-300 hover:text-cyan-200 underline decoration-cyan-500/40 underline-offset-2"
                         >
                           Square {msg.keySquare}
                         </button>
@@ -440,18 +439,12 @@ export function CoachPanel({
                 </div>
               ))}
               {isChatLoading && (
-                <div className="mr-3 rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2 text-xs text-slate-400">
-                  Coach is analyzing the position…
+                <div className="mr-3 rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2 text-xs text-slate-400 animate-pulse">
+                  Coach is analyzing...
                 </div>
               )}
               <div ref={chatEndRef} />
             </div>
-          )}
-
-          {chatError && (
-            <p className="text-xs text-rose-300" role="alert">
-              {chatError}
-            </p>
           )}
         </div>
       </div>
@@ -459,21 +452,19 @@ export function CoachPanel({
       {/* Bottom Sticky Chat Input */}
       <form
         onSubmit={handleChatSubmit}
-        className="border-t border-slate-800 bg-slate-950/80 p-3 flex items-center gap-2"
+        className="border-t border-slate-800 bg-slate-950 p-3 flex items-center gap-2 shrink-0 pb-6 lg:pb-3"
       >
         <input
           type="text"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask about a move, tactic, or plan…"
-          aria-label="Ask AI chess coach a question"
-          className="min-h-[44px] flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+          placeholder="Ask a question..."
+          className="min-h-[44px] flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm text-slate-100 focus:border-amber-400 focus:outline-none"
         />
         <button
           type="submit"
           disabled={!question.trim() || isChatLoading}
-          aria-label="Send question"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40"
         >
           <Send className="h-4 w-4" />
         </button>
