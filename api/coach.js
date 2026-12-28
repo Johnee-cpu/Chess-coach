@@ -79,10 +79,22 @@ function buildCoachPrompt(body) {
     .join('\n');
 }
 
-function isNotFoundError(err) {
+function isUnavailableError(err) {
   if (!err || typeof err !== 'object') return false;
-  if (err.status === 404) return true;
-  if (typeof err.message === 'string' && /\b404\b|not found/i.test(err.message)) return true;
+  if (err.status === 503) return true;
+  if (typeof err.message === 'string' && /\b503\b|unavailable|high demand/i.test(err.message)) return true;
+  return false;
+}
+
+function isFallbackError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (err.status === 503 || err.status === 429 || err.status === 404) return true;
+  if (
+    typeof err.message === 'string' &&
+    /\b(503|429|404)\b|not found|unavailable|high demand|rate limit|resource exhausted/i.test(err.message)
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -132,12 +144,22 @@ export default async function handler(req, res) {
         config,
       });
     } catch (primaryErr) {
-      if (!isNotFoundError(primaryErr)) throw primaryErr;
-      response = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
-        contents: prompt,
-        config,
-      });
+      if (!isFallbackError(primaryErr)) throw primaryErr;
+      try {
+        response = await ai.models.generateContent({
+          model: 'gemini-3.5-flash-lite',
+          contents: prompt,
+          config,
+        });
+      } catch (fallbackErr) {
+        if (!isUnavailableError(fallbackErr)) throw fallbackErr;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        response = await ai.models.generateContent({
+          model: 'gemini-3.5-flash-lite',
+          contents: prompt,
+          config,
+        });
+      }
     }
 
     const text = response.text?.trim() ?? '';
