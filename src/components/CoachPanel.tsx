@@ -86,6 +86,7 @@ export function CoachPanel({
   onSendQuestion,
 }: CoachPanelProps) {
   const [question, setQuestion] = useState('');
+  const [activePrompt, setActivePrompt] = useState<string | null>(null);
   const moveListEndRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -113,6 +114,7 @@ export function CoachPanel({
     e.preventDefault();
     const trimmed = question.trim();
     if (!trimmed || isChatLoading) return;
+    setActivePrompt(STARTER_PROMPTS.includes(trimmed) ? trimmed : null);
     onSendQuestion(trimmed);
     setQuestion('');
   };
@@ -383,21 +385,32 @@ export function CoachPanel({
         <div className="px-4 py-3 space-y-2.5">
           <span className="text-xs font-medium text-slate-400">Ask About This Position</span>
 
-          {chatMessages.length === 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {STARTER_PROMPTS.map((prompt) => (
+          <div className="flex flex-wrap gap-1.5">
+            {STARTER_PROMPTS.map((prompt) => {
+              const isActive = activePrompt === prompt;
+              return (
                 <button
                   key={prompt}
                   type="button"
                   disabled={isChatLoading}
-                  onClick={() => onSendQuestion(prompt)}
-                  className="min-h-[34px] rounded-lg border border-slate-700/80 bg-slate-800/50 px-2.5 text-xs text-slate-300 hover:bg-slate-800 hover:text-slate-100 transition-colors cursor-pointer"
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    setActivePrompt(prompt);
+                    onSendQuestion(prompt);
+                  }}
+                  className={`min-h-[34px] rounded-lg border px-2.5 text-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    isActive
+                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-200 font-medium'
+                      : 'border-slate-700/80 bg-slate-800/50 text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                  }`}
                 >
                   {prompt}
                 </button>
-              ))}
-            </div>
-          ) : (
+              );
+            })}
+          </div>
+
+          {(chatMessages.length > 0 || isChatLoading) && (
             <div className="space-y-2 max-h-48 overflow-y-auto slate-scroll pr-1">
               {chatMessages.map((msg) => (
                 <div
