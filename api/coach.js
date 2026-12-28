@@ -44,11 +44,22 @@ function buildCoachPrompt(body) {
       }.`
     : 'No move was just played; give a position hint.';
 
-  const modeNote = body.isBlunderIntercept
-    ? 'BLUNDER INTERCEPTION: The player just attempted a blunder. Clearly and encouragingly explain the immediate tactical threat or loss created by this move, citing the Stockfish best move and principal variation so they can decide whether to undo or confirm.'
-    : body.isHint
-      ? 'HINT MODE: Guide the player toward the Stockfish best move without giving a dry engine dump.'
-      : 'MOVE REVIEW: Give concise, encouraging feedback on the move.';
+  const userQuestion = typeof body.userQuestion === 'string' ? body.userQuestion.trim() : '';
+  const historyLines = Array.isArray(body.history)
+    ? body.history
+        .slice(-6)
+        .filter((m) => m && typeof m.text === 'string' && m.text.trim())
+        .map((m) => `${m.role === 'user' ? 'Student' : 'Coach'}: ${m.text.trim()}`)
+        .join('\n')
+    : '';
+
+  const modeNote = userQuestion
+    ? 'STUDENT Q&A: Answer the student’s question directly and concisely in 2-4 sentences, grounded in the Stockfish evaluation, best move, and principal variation provided.'
+    : body.isBlunderIntercept
+      ? 'BLUNDER INTERCEPTION: The player just attempted a blunder. Clearly and encouragingly explain the immediate tactical threat or loss created by this move, citing the Stockfish best move and principal variation so they can decide whether to undo or confirm.'
+      : body.isHint
+        ? 'HINT MODE: Guide the player toward the Stockfish best move without giving a dry engine dump.'
+        : 'MOVE REVIEW: Give concise, encouraging feedback on the move.';
 
   return [
     modeNote,
@@ -60,6 +71,8 @@ function buildCoachPrompt(body) {
     body.evalAfter !== undefined ? `Stockfish eval after: ${body.evalAfter}` : '',
     body.bestMoveSan ? `Stockfish best move: ${body.bestMoveSan}` : '',
     pvLine ? `Principal variation (PV): ${pvLine}` : '',
+    historyLines ? `Recent conversation:\n${historyLines}` : '',
+    userQuestion ? `Student question: ${userQuestion}` : '',
     'Return ONLY valid JSON matching the requested schema.',
   ]
     .filter(Boolean)
@@ -108,20 +121,20 @@ export default async function handler(req, res) {
       systemInstruction: CHESS_COACH_SYSTEM_INSTRUCTION,
       responseMimeType: 'application/json',
       responseSchema: COACH_RESPONSE_SCHEMA,
-      temperature: 0.4,
+      thinkingConfig: { thinkingLevel: 'LOW' },
     };
 
     let response;
     try {
       response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         contents: prompt,
         config,
       });
     } catch (primaryErr) {
       if (!isNotFoundError(primaryErr)) throw primaryErr;
       response = await ai.models.generateContent({
-        model: 'gemini-2.0-flash',
+        model: 'gemini-3.5-flash-lite',
         contents: prompt,
         config,
       });

@@ -15,6 +15,8 @@ export interface CoachAnalyzeRequest {
   bestLineSan?: string[];
   isHint?: boolean;
   isBlunderIntercept?: boolean;
+  userQuestion?: string;
+  history?: Array<{ role: string; text: string }>;
 }
 
 export async function requestCoachFeedback(payload: CoachAnalyzeRequest): Promise<CoachInsight> {

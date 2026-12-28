@@ -1329,28 +1329,21 @@ export function useChessGame() {
       setChatError(null);
 
       try {
-        const res = await fetch('/api/coach/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question,
-            fen: viewedFen,
-            pgn,
-            evalDisplay: currentEvalRef.current.score.display,
-            lastMoveSan: activeMoveRecord?.san ?? null,
-            bestLineSan: suggestedLineData.san,
-            history: chatMessages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
-          }),
+        const data = await requestCoachFeedback({
+          userQuestion: question,
+          fen: viewedFen,
+          pgn,
+          evalAfter: currentEvalRef.current.score.display,
+          lastMoveSan: activeMoveRecord?.san ?? undefined,
+          bestMoveSan: suggestedLineData.san[0] ?? currentEvalRef.current.bestMoveSan ?? null,
+          bestLineSan: suggestedLineData.san,
+          history: chatMessages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
         });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data?.error || 'Coach could not reply right now.');
-        }
 
         const coachMsg: ChatMessage = {
           id: `c_${Date.now()}`,
           role: 'coach',
-          text: data.answer,
+          text: data.explanation,
           keySquare: data.keySquare || undefined,
           followUpTip: data.followUpTip || undefined,
           timestamp: Date.now(),
