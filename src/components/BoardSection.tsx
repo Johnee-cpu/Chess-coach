@@ -127,6 +127,7 @@ export function BoardSection({
   theme = 'Knightline Slate',
 }: BoardSectionProps) {
   const captured = useMemo(() => getCapturedPieces(displayFen), [displayFen]);
+  const isLiveOnlineMatch = mode === "online" && !gameOver;
 
   const topColor: PlayerColor = orientation === 'white' ? 'b' : 'w';
   const bottomColor: PlayerColor = orientation === 'white' ? 'w' : 'b';
@@ -184,7 +185,7 @@ export function BoardSection({
       };
     }
 
-    if (highlightedKeySquare) {
+    if (highlightedKeySquare && !isLiveOnlineMatch) {
       styles[highlightedKeySquare] = {
         ...(styles[highlightedKeySquare] ?? {}),
         boxShadow: 'inset 0 0 0 3px #22d3ee',
@@ -195,7 +196,7 @@ export function BoardSection({
     return styles;
   }, [lastMoveHighlight, selectedSquare, legalTargets, captureTargets, checkSquare, highlightedKeySquare]);
 
-  const arrows: Arrow[] = useMemo(() => (previewArrow ? [previewArrow] : []), [previewArrow]);
+  const arrows: Arrow[] = useMemo(() => (previewArrow && !isLiveOnlineMatch ? [previewArrow] : []), [previewArrow, isLiveOnlineMatch]);
 
   const renderPlayerStrip = (color: PlayerColor) => {
     const isActiveTurn = isViewingLatest && !previewActive && !gameOver && turn === color;
@@ -261,16 +262,20 @@ export function BoardSection({
       {/* Board Container — Fixed at the top on mobile */}
       <div className="flex flex-col w-full shrink-0">
         {/* Mobile horizontal evaluation bar */}
-        <div className="lg:hidden px-0.5 mb-1 shrink-0">
-          <EvalBar score={score} orientation={orientation} layout="horizontal" isEvaluating={isEvaluating} />
-        </div>
+        {!isLiveOnlineMatch && (
+          <div className="lg:hidden px-1 mb-1 shrink-0">
+            <EvalBar score={score} orientation={orientation} layout="horizontal" isEvaluating={isEvaluating} />
+          </div>
+        )}
 
         <div className="flex items-stretch gap-3 w-full">
-          <div className="hidden lg:flex shrink-0">
-            <EvalBar score={score} orientation={orientation} layout="vertical" isEvaluating={isEvaluating} />
-          </div>
+          {!isLiveOnlineMatch && (
+            <div className="hidden lg:flex shrink-0">
+              <EvalBar score={score} orientation={orientation} layout="vertical" isEvaluating={isEvaluating} />
+            </div>
+          )}
 
-          <div className="flex-1 min-w-0 flex flex-col">
+          <div className="w-full max-w-[min(96vw,calc(100dvh-285px))] lg:max-w-[min(540px,calc(100dvh-215px))] mx-auto flex flex-col">
             {renderPlayerStrip(topColor)}
 
             {/* Chessboard Container — stationary and full width */}
@@ -366,17 +371,20 @@ export function BoardSection({
             <Undo2 className="h-4 w-4" />
             <span className="text-[10px] font-medium">Undo</span>
           </button>
-          <button
-            disabled={isCoachLoading || Boolean(gameOver)}
-            onClick={onAskHint}
-            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold"
-          >
-            <Lightbulb className="h-4 w-4" />
-            <span className="text-[10px]">{isCoachLoading ? '...' : 'Hint'}</span>
-          </button>
+          {!isLiveOnlineMatch && (
+            <button
+              disabled={isCoachLoading || Boolean(gameOver)}
+              onClick={onAskHint}
+              className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold"
+            >
+              <Lightbulb className="h-4 w-4" />
+              <span className="text-[10px]">{isCoachLoading ? '...' : 'Hint'}</span>
+            </button>
+          )}
         </div>
 
         {/* Docked 2-line bottom Coach Bar */}
+        {!isLiveOnlineMatch && (
         <div
           className="mx-2.5 mb-4 rounded-2xl bg-slate-900/80 border border-slate-800 p-3 flex flex-col gap-2.5 cursor-pointer hover:bg-slate-800/80 transition-colors"
           onClick={onOpenDrawer}
@@ -410,6 +418,8 @@ export function BoardSection({
             ))}
           </div>
         </div>
+
+        )}
 
         {/* Historical/Preview Banner overlays in the scrollable area if active */}
         <div className="px-2.5 space-y-2 pb-4 lg:hidden">
