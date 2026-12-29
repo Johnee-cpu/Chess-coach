@@ -57,18 +57,18 @@ export function GameReviewPanel({ moves, viewPly, onJumpToPly, onAskCoachAboutMo
   const poly = stats.pts.map((v, i) => (stats.pts.length <= 1 ? 0 : (i / (stats.pts.length - 1)) * w).toFixed(1) + ',' + (h - (v / 100) * h).toFixed(1)).join(' ');
 
   return (
-    <div className="rounded-2xl border border-amber-500/30 bg-slate-900/95 p-4 space-y-3.5 shadow-xl">
-      <div className="flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-50"><Award className="h-4 w-4 text-amber-400" /> Post-Game Review</span>
-        <span className="text-[11px] font-mono text-slate-400">{moves.length} plies</span>
+    <div className="w-full max-w-full overflow-hidden rounded-2xl border border-amber-500/30 bg-slate-900/95 p-3 sm:p-4 space-y-3 shadow-xl">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-50 truncate"><Award className="h-4 w-4 shrink-0 text-amber-400" /> Post-Game Review</span>
+        <span className="text-[11px] font-mono text-slate-400 shrink-0">{moves.length} plies</span>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="rounded-xl bg-slate-100 text-slate-950 px-3 py-2 flex justify-between items-center"><span className="text-xs font-semibold">White</span><span className="text-base font-extrabold font-mono">{stats.wAcc.toFixed(1)}%</span></div>
-        <div className="rounded-xl bg-slate-800 border border-slate-700 text-slate-100 px-3 py-2 flex justify-between items-center"><span className="text-xs font-semibold">Black</span><span className="text-base font-extrabold font-mono">{stats.bAcc.toFixed(1)}%</span></div>
+      <div className="grid grid-cols-2 gap-2 w-full">
+        <div className="min-w-0 rounded-xl bg-slate-100 text-slate-950 px-2.5 sm:px-3 py-2 flex justify-between items-center gap-1"><span className="text-xs font-semibold truncate">White</span><span className="text-sm sm:text-base font-extrabold font-mono shrink-0">{stats.wAcc.toFixed(1)}%</span></div>
+        <div className="min-w-0 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 px-2.5 sm:px-3 py-2 flex justify-between items-center gap-1"><span className="text-xs font-semibold truncate">Black</span><span className="text-sm sm:text-base font-extrabold font-mono shrink-0">{stats.bAcc.toFixed(1)}%</span></div>
       </div>
-      <div className="space-y-1">
-        <div className="flex justify-between text-[11px] text-slate-400"><span className="inline-flex items-center gap-1"><TrendingUp className="h-3 w-3 text-amber-400" /> Advantage Graph</span><span className="font-mono">Move {viewPly}/{moves.length}</span></div>
-        <div className="rounded-xl overflow-hidden border border-slate-800 bg-slate-950">
+      <div className="space-y-1 w-full min-w-0">
+        <div className="flex justify-between gap-2 text-[11px] text-slate-400"><span className="inline-flex items-center gap-1 truncate"><TrendingUp className="h-3 w-3 shrink-0 text-amber-400" /> Advantage Graph</span><span className="font-mono shrink-0">Move {viewPly}/{moves.length}</span></div>
+        <div className="w-full rounded-xl overflow-hidden border border-slate-800 bg-slate-950">
           <svg viewBox={'0 0 ' + w + ' ' + h} className="w-full h-16 block cursor-pointer" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onJumpToPly(Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * moves.length)); }}>
             <line x1="0" y1={h / 2} x2={w} y2={h / 2} stroke="#334155" strokeDasharray="3 3" strokeWidth="1" />
             <polygon points={'0,' + h + ' ' + poly + ' ' + w + ',' + h} fill="rgba(241,245,249,0.22)" />
@@ -77,22 +77,22 @@ export function GameReviewPanel({ moves, viewPly, onJumpToPly, onAskCoachAboutMo
           </svg>
         </div>
       </div>
-      <div className="rounded-xl border border-slate-800 bg-slate-950/60 divide-y divide-slate-800/80 text-xs">
+      <div className="w-full rounded-xl border border-slate-800 bg-slate-950/60 divide-y divide-slate-800/80 text-xs overflow-hidden">
         {ORDERED.map((cls) => {
           const m = CLASSIFICATION_META[cls];
           return (
-            <div key={cls} className="grid grid-cols-3 items-center px-3 py-1.5">
+            <div key={cls} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-2.5 sm:px-3 py-1.5">
               <span className="font-mono font-bold text-slate-100">{stats.counts.w[cls]}</span>
-              <span className="flex items-center justify-center gap-1.5 text-slate-300"><span className={'h-2 w-2 rounded-full ' + m.dotColor} />{m.label}</span>
+              <span className="flex items-center justify-center gap-1.5 text-slate-300 whitespace-nowrap"><span className={'h-2 w-2 shrink-0 rounded-full ' + m.dotColor} />{m.label}</span>
               <span className="font-mono font-bold text-slate-100 text-right">{stats.counts.b[cls]}</span>
             </div>
           );
         })}
       </div>
-      <div className="flex items-center gap-2">
-        <button type="button" disabled={!stats.keyPlies.length} onClick={() => jumpKey(-1)} className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-100"><ChevronLeft className="h-3.5 w-3.5" /> Prev Key</button>
-        <button type="button" disabled={!stats.keyPlies.length} onClick={() => jumpKey(1)} className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-xs font-semibold text-slate-950">Next Key <ChevronRight className="h-3.5 w-3.5" /></button>
-        {onAskCoachAboutMove && <button type="button" onClick={onAskCoachAboutMove} className="py-2 px-3 rounded-xl bg-slate-800 border border-slate-700 text-amber-300"><Sparkles className="h-3.5 w-3.5" /></button>}
+      <div className="flex items-center gap-2 w-full">
+        <button type="button" disabled={!stats.keyPlies.length} onClick={() => jumpKey(-1)} className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-100 whitespace-nowrap"><ChevronLeft className="h-3.5 w-3.5 shrink-0" /> Prev Key</button>
+        <button type="button" disabled={!stats.keyPlies.length} onClick={() => jumpKey(1)} className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-xs font-semibold text-slate-950 whitespace-nowrap">Next Key <ChevronRight className="h-3.5 w-3.5 shrink-0" /></button>
+        {onAskCoachAboutMove && <button type="button" onClick={onAskCoachAboutMove} className="shrink-0 py-2 px-3 rounded-xl bg-slate-800 border border-slate-700 text-amber-300" aria-label="Ask coach about this move"><Sparkles className="h-3.5 w-3.5" /></button>}
       </div>
     </div>
   );

@@ -50,9 +50,9 @@ export default function App() {
         onToggleSound={() => game.setSoundEnabled((prev) => !prev)}
       />
 
-      <main className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden w-full max-w-7xl mx-auto lg:px-6 lg:py-5 overflow-hidden">
+      <main className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden w-full max-w-7xl mx-auto lg:px-5 lg:py-3 overflow-hidden">
         {/* Board Section: Always visible and stationary */}
-        <div className="w-full lg:w-[1.2fr] flex flex-col">
+        <div className="w-full lg:w-[58%] lg:min-h-0 flex flex-col">
           <BoardSection
             mode={game.mode}
             botElo={game.botElo}
@@ -116,20 +116,20 @@ export default function App() {
         <div
           className={`
             fixed inset-x-0 bottom-0 z-40 transform transition-transform duration-300 ease-in-out bg-slate-900 border-t border-slate-800 rounded-t-3xl
-            lg:relative lg:inset-auto lg:z-0 lg:translate-y-0 lg:flex-1 lg:bg-transparent lg:border-t-0 lg:rounded-none lg:ml-6 lg:h-full
+            lg:relative lg:inset-auto lg:z-0 lg:translate-y-0 lg:flex-1 lg:min-w-0 lg:bg-transparent lg:border-t-0 lg:rounded-none lg:ml-5 lg:h-full
             ${isDrawerOpen && !isLiveOnlineMatch ? 'translate-y-0' : 'translate-y-full lg:translate-y-0'}
-            max-h-[85vh] lg:max-h-full flex flex-col
+            max-h-[85dvh] lg:max-h-full min-h-0 flex flex-col
           `}
         >
           {/* Drawer Handle (Mobile Only) */}
           <div
-            className="lg:hidden w-full flex justify-center py-3 cursor-pointer"
+            className="lg:hidden w-full flex justify-center py-2.5 shrink-0 cursor-pointer"
             onClick={() => setIsDrawerOpen(false)}
           >
             <div className="w-12 h-1.5 bg-slate-700 rounded-full" />
           </div>
 
-          <div className="flex-1 overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
             {isLiveOnlineMatch ? (
               <div className="h-full overflow-y-auto p-4 lg:p-6 flex flex-col gap-4">
                 <div className="rounded-2xl border border-emerald-500/30 bg-slate-900/90 p-5 text-center space-y-2">
@@ -161,32 +161,39 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <div className="h-full overflow-y-auto space-y-4">
-                {game.gameOver && <GameReviewPanel moves={game.moves} viewPly={game.viewPly} onJumpToPly={game.jumpToPly} onAskCoachAboutMove={() => void game.requestHint()} />}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 px-2 pb-4 lg:px-0 lg:pb-0">
+                {game.gameOver && (
+                  <GameReviewPanel
+                    moves={game.moves}
+                    viewPly={game.viewPly}
+                    onJumpToPly={game.jumpToPly}
+                    onAskCoachAboutMove={() => void game.requestHint()}
+                  />
+                )}
                 <CoachPanel
-                activeMoveRecord={game.activeMoveRecord}
-                moves={game.moves}
-                viewPly={game.viewPly}
-                coachInsight={game.coachInsight}
-                isCoachLoading={game.isCoachLoading}
-                coachError={game.coachError}
-                suggestedLine={game.suggestedLineData}
-                previewActive={game.previewActive}
-                chatMessages={game.chatMessages}
-                isChatLoading={game.isChatLoading}
-                chatError={game.chatError}
-                onTogglePreview={game.togglePreview}
-                onJumpToPly={game.jumpToPly}
-                onHighlightKeySquare={game.pulseKeySquare}
-                onRetryCoach={game.retryLastCoachRequest}
-                onAskHint={() => void game.requestHint()}
-                onSendQuestion={(q) => void game.sendCoachQuestion(q)}
-                onCloseDrawer={() => setIsDrawerOpen(false)}
-                onUndoBlunder={() => {
-                  game.undoBlunderMove();
-                  setIsDrawerOpen(false);
-                }}
-              />
+                  activeMoveRecord={game.activeMoveRecord}
+                  moves={game.moves}
+                  viewPly={game.viewPly}
+                  coachInsight={game.coachInsight}
+                  isCoachLoading={game.isCoachLoading}
+                  coachError={game.coachError}
+                  suggestedLine={game.suggestedLineData}
+                  previewActive={game.previewActive}
+                  chatMessages={game.chatMessages}
+                  isChatLoading={game.isChatLoading}
+                  chatError={game.chatError}
+                  onTogglePreview={game.togglePreview}
+                  onJumpToPly={game.jumpToPly}
+                  onHighlightKeySquare={game.pulseKeySquare}
+                  onRetryCoach={game.retryLastCoachRequest}
+                  onAskHint={() => void game.requestHint()}
+                  onSendQuestion={(q) => void game.sendCoachQuestion(q)}
+                  onCloseDrawer={() => setIsDrawerOpen(false)}
+                  onUndoBlunder={() => {
+                    game.undoBlunderMove();
+                    setIsDrawerOpen(false);
+                  }}
+                />
               </div>
             )}
           </div>

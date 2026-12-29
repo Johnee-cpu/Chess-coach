@@ -346,9 +346,9 @@ export function BoardSection({
       </div>
 
       {/* Action and Coach Bars — Scrollable area below board on mobile */}
-      <div className="flex-1 overflow-y-auto lg:overflow-visible">
+      <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-visible">
         {/* Compact single-row action bar */}
-        <div className="flex items-center gap-2 px-2.5 py-2 shrink-0 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-2 px-2.5 py-1.5 shrink-0 overflow-x-auto no-scrollbar">
           <button
             onClick={onNewGame}
             className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
@@ -386,7 +386,7 @@ export function BoardSection({
         {/* Docked 2-line bottom Coach Bar */}
         {!isLiveOnlineMatch && (
         <div
-          className="mx-2.5 mb-4 rounded-2xl bg-slate-900/80 border border-slate-800 p-3 flex flex-col gap-2.5 cursor-pointer hover:bg-slate-800/80 transition-colors"
+          className="mx-2.5 mb-3 lg:mb-1 rounded-2xl bg-slate-900/80 border border-slate-800 p-2.5 lg:p-3 flex flex-col gap-2 cursor-pointer hover:bg-slate-800/80 transition-colors"
           onClick={onOpenDrawer}
         >
           <div className="flex items-center justify-between gap-3">
