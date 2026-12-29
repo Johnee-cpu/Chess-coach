@@ -74,6 +74,7 @@ interface BoardSectionProps {
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onResignRoom: () => void;
+  onResignGame?: () => void;
   onOpenDrawer: () => void;
   onSendQuestion: (q: string) => void;
   customArrows?: Arrow[];
@@ -134,13 +135,14 @@ export function BoardSection({
   onJoinRoom,
   onLeaveRoom,
   onResignRoom,
+  onResignGame,
   onOpenDrawer,
   onSendQuestion,
   customArrows = [],
   theme = 'Knightline Slate',
 }: BoardSectionProps) {
   const captured = useMemo(() => getCapturedPieces(displayFen), [displayFen]);
-  const isLiveOnlineMatch = mode === "online" && !gameOver;
+  const isLiveOnlineMatch = (mode === "online" || mode === "pass") && !gameOver;
 
   const topColor: PlayerColor = orientation === 'white' ? 'b' : 'w';
   const bottomColor: PlayerColor = orientation === 'white' ? 'w' : 'b';
@@ -323,12 +325,13 @@ if (isBookMove && lastMoveHighlight && !isLiveOnlineMatch) {
             </div>
           )}
 
-          <div className="w-full max-w-[min(calc(100vw-24px),calc(100dvh-285px))] lg:max-w-[min(100%,calc(100dvh-235px),720px)] board-square-wrap mx-auto flex flex-col">
+          <div className={`w-full max-w-[min(calc(100vw-24px),calc(100dvh-285px))] ${mode === 'coach' || mode === 'bot' || mode === 'online' ? 'lg:max-w-[min(100%,calc(100dvh-295px),820px)]' : 'lg:max-w-[min(100%,calc(100dvh-250px),860px)]'} board-square-wrap mx-auto flex flex-col`}>
             <div className="mx-1 my-0.5 py-0.5 flex items-center gap-1.5 rounded-xl bg-slate-900/90 border border-slate-800 px-2 py-1"><div className="flex items-center gap-0.5 shrink-0"><button type="button" disabled={viewPly <= 0} onClick={() => onJumpToPly?.(0)} title="Start" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronFirst className="h-3.5 w-3.5" /></button><button type="button" disabled={viewPly <= 0} onClick={() => onJumpToPly?.(Math.max(0, viewPly - 1))} title="Back" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronLeft className="h-3.5 w-3.5" /></button><button type="button" disabled={viewPly >= totalPlies} onClick={() => onJumpToPly?.(Math.min(totalPlies, viewPly + 1))} title="Forward" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronRight className="h-3.5 w-3.5" /></button><button type="button" disabled={viewPly >= totalPlies} onClick={() => onJumpToPly?.(totalPlies)} title="Latest" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronLast className="h-3.5 w-3.5" /></button></div><div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar text-[11px] font-mono">{moves.length === 0 ? <span className="text-slate-500 px-1">Start position</span> : moves.map((m) => (<button key={m.ply} type="button" onClick={() => onJumpToPly?.(m.ply)} className={"shrink-0 px-1.5 py-0.5 rounded cursor-pointer " + (viewPly === m.ply ? "bg-amber-500/25 text-amber-300 font-bold" : "text-slate-300 hover:bg-slate-800")}>{m.color === "w" ? m.moveNumber + ". " : ""}{m.san}</button>))}</div></div>
             {renderPlayerStrip(topColor)}
 
             {/* Chessboard Container — stationary and full width */}
             <div className="relative w-full aspect-square overflow-hidden bg-slate-900 shrink-0">
+              {isBookMove && lastMoveHighlight && !isLiveOnlineMatch && (() => { const sq = lastMoveHighlight.to; const f = sq.charCodeAt(0) - 97; const r = parseInt(sq[1], 10) - 1; const c = orientation === "white" ? f : 7 - f; const row = orientation === "white" ? 7 - r : r; return (<div aria-label="Book move" className="pointer-events-none absolute z-20 flex items-center justify-center rounded-full bg-amber-500 text-slate-950 shadow-md ring-2 ring-amber-100" style={{ width: 22, height: 22, left: `calc(${c * 12.5}% + 12.5% - 24px)`, top: `calc(${row * 12.5}% + 2px)` }}><svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current"><path d="M6 5.5A2.5 2.5 0 0 1 8.5 3H11v16H8.5A2.5 2.5 0 0 0 6 21V5.5zm12 0A2.5 2.5 0 0 0 15.5 3H13v16h2.5a2.5 2.5 0 0 1 2.5 2V5.5z"/></svg></div>); })()}
               <Chessboard
                 options={{
                   id: 'knightline-board',
@@ -420,6 +423,7 @@ if (isBookMove && lastMoveHighlight && !isLiveOnlineMatch) {
             <Undo2 className="h-4 w-4" />
             <span className="text-[10px] font-medium">Undo</span>
           </button>
+          {(mode === 'coach' || mode === 'bot' || mode === 'pass' || mode === 'online') && !gameOver && totalPlies > 0 && (<button type="button" onClick={onResignGame} className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-1.5 lg:py-2 rounded-xl bg-rose-950/80 border border-rose-800/70 text-rose-200 hover:bg-rose-900/80 cursor-pointer"><span className="text-xs font-bold leading-none">🏳</span><span className="text-[10px] font-medium">Resign</span></button>)}
           {!isLiveOnlineMatch && (
             <button
               disabled={isCoachLoading || Boolean(gameOver)}

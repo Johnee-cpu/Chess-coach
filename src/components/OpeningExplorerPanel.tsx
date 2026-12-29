@@ -50,6 +50,7 @@ interface OpeningExplorerPanelProps {
   onDismissOutOfBook?: () => void;
   onLoadMasterGame: (game: OpeningGameRef) => void;
   onStudyMasterMove?: (prompt: string) => void;
+  onSelectTargetLine?: (line: { name: string; moves: string[] } | null) => void;
   onClearMasterGame: () => void;
   onPlayVsBotFromHere: (targetMode: 'bot' | 'coach') => void;
   onExplainOpeningIdeas: () => void;
@@ -88,6 +89,7 @@ export function OpeningExplorerPanel({
   onDismissOutOfBook,
   onLoadMasterGame,
   onStudyMasterMove,
+  onSelectTargetLine,
   onClearMasterGame,
   onPlayVsBotFromHere,
   onExplainOpeningIdeas,
@@ -98,6 +100,7 @@ export function OpeningExplorerPanel({
   const openingName = data?.opening?.name ?? (moves.length === 0 ? 'Starting Position' : 'Custom Position');
 
   const handleSelectOpeningLine = (sanMoves: string[]) => {
+    onSelectTargetLine?.({ name: sanMoves.join(" "), moves: sanMoves });
     onResetLine();
     const sim = new Chess();
     sanMoves.forEach((san, idx) => {
@@ -231,29 +234,7 @@ export function OpeningExplorerPanel({
           </div>
         )}
 
-        {/* Quick Actions: Play vs Bot / Coach + Explain Opening Ideas */}
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => onChangeSubMode(subMode === 'drill' ? 'explore' : 'drill')} className={"shrink-0 inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-xs font-bold cursor-pointer " + (subMode === 'drill' ? "bg-emerald-500 text-slate-950" : "bg-amber-500 hover:bg-amber-400 text-slate-950")}>{subMode === 'drill' ? "Stop Training" : "Train Opening"}</button>
-          <button
-            type="button"
-            onClick={() => onPlayVsBotFromHere('bot')}
-            className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-semibold cursor-pointer whitespace-nowrap truncate"
-          >
-            <Swords className="h-3.5 w-3.5 shrink-0" />
-            Play vs Bot from here
-          </button>
-          <button
-            type="button"
-            onClick={onExplainOpeningIdeas}
-            disabled={isExplaining}
-            className="shrink-0 inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
-          >
-            <Sparkles className="h-3.5 w-3.5 shrink-0" />
-            {isExplaining ? 'Thinking…' : 'Ideas'}
-          </button>
-        </div>
-      </div>
-
+        <div className="flex items-center gap-1.5"><button type="button" onClick={() => { if (subMode !== "drill" && moves.length > 0) { onSelectTargetLine?.({ name: openingName, moves: moves.map((m) => m.san) }); } onChangeSubMode(subMode === "drill" ? "explore" : "drill"); }} className={"w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold cursor-pointer " + (subMode === "drill" ? "bg-emerald-500 text-slate-950" : "bg-amber-500 hover:bg-amber-400 text-slate-950")}><Swords className="h-3.5 w-3.5 shrink-0" />{subMode === "drill" ? "Stop Training" : "Train Selected Opening"}</button></div></div>
       {/* Scrollable Body */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain slate-scroll divide-y divide-slate-800/80">
         {outOfBook && (<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4" role="dialog" aria-modal="true"><div className="w-full max-w-sm rounded-2xl border border-amber-500/40 bg-slate-900 p-5 shadow-2xl space-y-4"><div className="flex items-start gap-3"><div className="h-10 w-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0"><AlertTriangle className="h-5 w-5 text-amber-400" /></div><div className="space-y-1 min-w-0"><h3 className="text-sm font-bold text-slate-50">{loadedMasterGame ? "Deviated from Database Game" : "Out of Opening Book"}</h3><p className="text-xs text-slate-300 leading-relaxed">Your move <span className="font-mono font-bold text-amber-300">{outOfBook.playedSan}</span> leaves the established {db === "masters" ? "Masters" : "Lichess"} theory line.</p></div></div>{outOfBook.topMoves.length > 0 && (<div className="rounded-xl bg-slate-950/80 border border-slate-800 px-3 py-2 text-xs"><span className="text-slate-400">Main theory continuations: </span><span className="font-mono font-semibold text-emerald-300">{outOfBook.topMoves.join(", ")}</span></div>)}<div className="flex items-center gap-2 pt-1"><button type="button" onClick={onRetryOutOfBook} className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer">Undo &amp; Return to Line</button><button type="button" onClick={() => onDismissOutOfBook?.()} className="py-2 px-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer">Continue</button></div></div></div>)}

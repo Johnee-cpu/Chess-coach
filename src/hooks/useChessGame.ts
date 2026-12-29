@@ -1072,6 +1072,14 @@ export function useChessGame() {
     setRoomState(INITIAL_ROOM_STATE);
   }, []);
 
+  const resignGame = useCallback(() => {
+    if (mode === 'online') { resignRoom(); return; }
+    if (gameOver || moves.length === 0) return;
+    const loser = mode === 'pass' ? (turn === 'w' ? 'White' : 'Black') : 'You';
+    const winner = mode === 'pass' ? (turn === 'w' ? 'Black' : 'White') : 'Bot';
+    setGameOver({ reason: 'resignation', winner: turn === 'w' ? 'b' : 'w', message: `${loser} resigned · ${winner} wins` });
+  }, [mode, gameOver, moves.length, turn]);
+
   const resignRoom = useCallback(() => {
     const currentRoom = onlineRoomRef.current;
     const color = roomStateRef.current.assignedColor;
@@ -1576,5 +1584,6 @@ export function useChessGame() {
     joinRoom,
     leaveRoom,
     resignRoom,
+    resignGame,
   };
 }

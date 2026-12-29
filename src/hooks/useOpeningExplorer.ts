@@ -52,6 +52,7 @@ export function useOpeningExplorer({
   const [timeRange, setTimeRange] = useState<OpeningTimeRange>('all');
   const [subMode, setSubMode] = useState<OpeningSubMode>('explore');
   const [drillColor, setDrillColor] = useState<PlayerColor>('w');
+  const [targetLine, setTargetLine] = useState<{ name: string; moves: string[] } | null>(null);
 
   const [data, setData] = useState<OpeningExplorerData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -139,9 +140,12 @@ export function useOpeningExplorer({
     // If user just moved and the resulting position has 0 games in the database, flag out-of-book
     const totalGames = data.white + data.draws + data.black;
     const isUserColor = subMode === 'drill' ? lastMove?.color === drillColor : true;
+    const expectedSan = targetLine && moves.length <= targetLine.moves.length ? targetLine.moves[moves.length - 1] : null;
+    const missedTarget = Boolean(subMode === "drill" && expectedSan && lastMove && lastMove.san !== expectedSan);
     const inTopMoves = prevDataMovesRef.current.length === 0 || prevDataMovesRef.current.includes(lastMove?.san ?? "");
-    const leftTheory = (totalGames === 0 && data.moves.length === 0) || (subMode === 'drill' && !inTopMoves && totalGames < 5);
-    if (justPlayedNewMove && lastMove && isUserColor && leftTheory) {
+    const leftTheory = missedTarget || (totalGames === 0 && data.moves.length === 0) || (subMode === "drill" && !targetLine && !inTopMoves && totalGames < 5);
+    if (justPlayedNewMove && lastMove && isUserColor && leftTheory) { setOutOfBook({ playedSan: lastMove.san, topMoves: expectedSan ? [expectedSan] : prevDataMovesRef.current }); return; }
+    if (false) {
       setOutOfBook({
         playedSan: lastMove.san,
         topMoves: prevDataMovesRef.current,
@@ -158,10 +162,9 @@ export function useOpeningExplorer({
     if (subMode === 'drill' && !loadedMasterGame && turn !== drillColor && data.moves.length > 0 && !outOfBook) {
       if (drillTimerRef.current) window.clearTimeout(drillTimerRef.current);
       drillTimerRef.current = window.setTimeout(() => {
-        const pick = pickWeightedMove(data.moves);
-        if (pick) {
-          onPlayUciMove(pick.uci);
-        }
+        const forcedSan = targetLine && moves.length < targetLine.moves.length ? targetLine.moves[moves.length] : null;
+        const forcedMove = forcedSan ? data.moves.find((m) => m.san === forcedSan) : null;
+        if (forcedMove) { onPlayUciMove(forcedMove.uci); } else if (!targetLine || moves.length >= targetLine.moves.length) { const pick = pickWeightedMove(data.moves); if (pick) onPlayUciMove(pick.uci); }
       }, 650);
     }
   }, [isActive, subMode, loadedMasterGame, viewPly, moves, turn, drillColor, data, isLoading, outOfBook, onPlayUciMove]);
@@ -172,6 +175,7 @@ export function useOpeningExplorer({
       setOutOfBook(null);
       if (next === 'drill') {
         setLoadedMasterGame(null);
+    setTargetLine(null);
         onResetBoard();
         prevMoveCountRef.current = 0;
         onSetOrientation(drillColor === 'b' ? 'black' : 'white');
@@ -265,6 +269,8 @@ export function useOpeningExplorer({
     setTimeRange,
     subMode,
     setSubMode: handleChangeSubMode,
+    targetLine,
+    setTargetLine,
     drillColor,
     setDrillColor: handleChangeDrillColor,
     data,

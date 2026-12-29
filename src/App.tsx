@@ -22,7 +22,7 @@ export default function App() {
     sessionStorage.setItem('knightline_splash_shown', 'true');
   };
 
-  const isLiveOnlineMatch = game.mode === 'online' && !game.gameOver;
+  const isLiveOnlineMatch = (game.mode === 'online' || game.mode === 'pass') && !game.gameOver;
   const explorer = useOpeningExplorer({
     mode: game.mode,
     viewedFen: game.displayFen,
@@ -68,9 +68,9 @@ export default function App() {
         />
       </div>
 
-      <main className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden w-full max-w-7xl mx-auto lg:px-6 lg:py-5 overflow-hidden phone-landscape-shell">
+      <main className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden w-full max-w-none mx-0 lg:px-4 lg:py-2 overflow-hidden phone-landscape-shell">
         {/* Board Section: Always visible and stationary */}
-        <div className="w-full lg:w-[58%] lg:shrink-0 flex flex-col phone-landscape-board">
+        <div className="w-full lg:w-[62%] lg:shrink-0 flex flex-col phone-landscape-board">
           <BoardSection
             mode={game.mode}
             botElo={game.botElo}
@@ -124,6 +124,7 @@ export default function App() {
             onJoinRoom={(code) => void game.joinRoom(code)}
             onLeaveRoom={game.leaveRoom}
             onResignRoom={game.resignRoom}
+            onResignGame={game.resignGame}
             onOpenDrawer={() => {
               if (!isLiveOnlineMatch) setIsDrawerOpen(true);
             }}
@@ -170,7 +171,7 @@ export default function App() {
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
                     Fair-Play Mode Active
                   </div>
-                  <h3 className="text-base font-bold text-slate-100">Live Online Match</h3>
+                  <h3 className="text-base font-bold text-slate-100">{game.mode === 'pass' ? 'Pass & Play (2-Player)' : 'Live Online Match'}</h3>
                   <p className="text-xs text-slate-400 leading-relaxed">
                     Engine evaluations, move hints, and AI Chess Coach commentary are disabled during active online games. Full Stockfish &amp; AI Coach post-game analysis unlocks automatically when the match ends.
                   </p>
@@ -220,6 +221,7 @@ export default function App() {
                   onJumpToPly={game.jumpToPly}
                   onResetLine={explorer.resetLine}
                   onRetryOutOfBook={explorer.retryOutOfBook}
+                  onSelectTargetLine={explorer.setTargetLine}
                   onDismissOutOfBook={explorer.dismissOutOfBook}
                   onStudyMasterMove={(prompt) => { void game.sendCoachQuestion(prompt); setIsDrawerOpen(true); }}
                   onLoadMasterGame={explorer.loadMasterGame}
