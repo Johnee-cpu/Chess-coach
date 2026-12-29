@@ -48,6 +48,7 @@ interface BoardSectionProps {
   previewStep: number;
   previewTotal: number;
   previewArrow: Arrow | null;
+  openingArrows?: Arrow[];
   previewMoveSan: string | null;
   isCoachLoading: boolean;
   coachInsight: CoachInsight | null;
@@ -104,6 +105,7 @@ export function BoardSection({
   previewStep,
   previewTotal,
   previewArrow,
+  openingArrows = [],
   previewMoveSan,
   isCoachLoading,
   coachInsight,

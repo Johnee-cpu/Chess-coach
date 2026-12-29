@@ -7,6 +7,8 @@ import { PromotionModal } from './components/PromotionModal';
 import { BlunderModal } from './components/BlunderModal';
 import { SplashScreen } from './components/SplashScreen';
 import { GameReviewPanel } from './components/GameReviewPanel';
+import { OpeningExplorerPanel } from './components/OpeningExplorerPanel';
+import { useOpeningExplorer } from './hooks/useOpeningExplorer';
 
 export default function App() {
   const game = useChessGame();
@@ -21,6 +23,20 @@ export default function App() {
   };
 
   const isLiveOnlineMatch = game.mode === 'online' && !game.gameOver;
+  const explorer = useOpeningExplorer({
+    mode: game.mode,
+    viewedFen: game.displayFen,
+    turn: game.turn,
+    moves: game.moves,
+    viewPly: game.viewPly,
+    onPlayUciMove: game.playUciMove,
+    onUndoSingleMove: game.undoMove,
+    onResetBoard: () => game.newGame(),
+    onLoadPgn: game.loadPgnPosition,
+    onSetOrientation: (target) => {
+      if (game.orientation !== target) game.flipBoard();
+    },
+  });
   useEffect(() => { if (game.gameOver) setIsDrawerOpen(true); }, [game.gameOver]);
 
   // Auto-peek coach drawer on blunder or mistake (never during live online matches)
@@ -79,6 +95,7 @@ export default function App() {
             previewStep={game.previewStep}
             previewTotal={game.previewSnapshots.length}
             previewArrow={game.previewArrow}
+            openingArrows={explorer.topArrows}
             previewMoveSan={previewSnap?.san ?? null}
             isCoachLoading={game.isCoachLoading}
             coachInsight={game.coachInsight}
@@ -172,6 +189,41 @@ export default function App() {
                     </div>
                   )}
                 </div>
+              </div>
+            ) : game.mode === 'openings' ? (
+              <div className="h-full overflow-y-auto phone-landscape-panel">
+                <OpeningExplorerPanel
+                  db={explorer.db}
+                  timeRange={explorer.timeRange}
+                  subMode={explorer.subMode}
+                  drillColor={explorer.drillColor}
+                  data={explorer.data}
+                  isLoading={explorer.isLoading}
+                  error={explorer.error}
+                  moves={game.moves}
+                  viewPly={game.viewPly}
+                  outOfBook={explorer.outOfBook}
+                  loadedMasterGame={explorer.loadedMasterGame}
+                  isLoadingGame={explorer.isLoadingGame}
+                  masterGameError={explorer.masterGameError}
+                  isExplaining={game.isCoachLoading}
+                  onChangeDb={explorer.setDb}
+                  onChangeTimeRange={explorer.setTimeRange}
+                  onChangeSubMode={explorer.setSubMode}
+                  onChangeDrillColor={explorer.setDrillColor}
+                  onRefresh={explorer.refresh}
+                  onPlayMoveUci={game.playUciMove}
+                  onJumpToPly={game.jumpToPly}
+                  onResetLine={explorer.resetLine}
+                  onRetryOutOfBook={explorer.retryOutOfBook}
+                  onLoadMasterGame={explorer.loadMasterGame}
+                  onClearMasterGame={explorer.clearMasterGame}
+                  onPlayVsBotFromHere={(target) => game.playVsBotFromCurrentPosition(target)}
+                  onExplainOpeningIdeas={() => {
+                    const name = explorer.data?.opening?.name ?? "this opening";
+                    void game.sendCoachQuestion(`Explain the main strategic plans, pawn structures, and key ideas in ${name}.`);
+                  }}
+                />
               </div>
             ) : (
               <div className="h-full overflow-y-auto space-y-4 phone-landscape-panel">
