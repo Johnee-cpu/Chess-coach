@@ -104,13 +104,68 @@ input[type="range"].elo-slider:focus-visible {
 
 
 @media (orientation: landscape) and (max-height: 600px) and (pointer: coarse) {
-  .phone-landscape-shell { display: flex !important; flex-direction: row !important; align-items: stretch !important; justify-content: space-between !important; height: 100dvh !important; width: 100vw !important; overflow: hidden !important; padding: 4px 8px !important; gap: 8px !important; }
-  .phone-landscape-board { width: 52vw !important; max-width: 540px !important; height: 100% !important; flex-shrink: 0 !important; overflow-y: auto !important; }
-  .phone-landscape-board .board-square-wrap { max-width: min(calc(100dvh - 125px), 48vw) !important; }
-  .phone-landscape-panel { flex: 1 !important; height: 100% !important; min-width: 0 !important; overflow-y: auto !important; overscroll-behavior: contain !important; position: relative !important; inset: auto !important; transform: none !important; background: transparent !important; border-top: none !important; border-radius: 0 !important; margin-left: 0 !important; max-height: none !important; }
-  .phone-landscape-hide-drawer { display: none !important; }
-  .phone-landscape-panel-topbar { display: block !important; }
+  .phone-landscape-shell {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    height: 100dvh !important;
+    width: 100vw !important;
+    overflow: hidden !important;
+    padding: 4px 6px !important;
+    gap: 8px !important;
+  }
+  .phone-landscape-board {
+    width: auto !important;
+    max-width: min(52vw, calc(100dvh + 16px)) !important;
+    height: 100% !important;
+    flex-shrink: 0 !important;
+    overflow: hidden !important;
+    justify-content: center !important;
+  }
+  .phone-landscape-board .board-square-wrap {
+    width: min(calc(100dvh - 84px), 46vw) !important;
+    max-width: min(calc(100dvh - 84px), 46vw) !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  .phone-landscape-panel {
+    flex: 1 !important;
+    height: 100% !important;
+    min-width: 0 !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+    position: relative !important;
+    inset: auto !important;
+    transform: none !important;
+    background: #0f172a !important;
+    border-top: none !important;
+    border-left: 1px solid #1e293b !important;
+    border-radius: 0 !important;
+    margin-left: 0 !important;
+    max-height: none !important;
+    padding-bottom: env(safe-area-inset-bottom) !important;
+  }
+  .phone-landscape-panel-content {
+    overflow: visible !important;
+    flex: none !important;
+  }
+  .phone-landscape-hide-drawer,
+  .phone-landscape-hide {
+    display: none !important;
+  }
+  .phone-landscape-show-flex {
+    display: flex !important;
+  }
+  .phone-landscape-no-pb {
+    padding-bottom: 0 !important;
+  }
+  .phone-landscape-panel-topbar {
+    display: block !important;
+  }
 }
 @media (orientation: portrait), (min-height: 601px), (pointer: fine) {
-  .phone-landscape-panel-topbar { display: none !important; }
+  .phone-landscape-panel-topbar {
+    display: none !important;
+  }
 }

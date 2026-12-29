@@ -1,15 +1,19 @@
+import { useMemo, useState } from 'react';
 import {
+  BookOpen,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Loader2,
   RefreshCw,
   RotateCcw,
   Sparkles,
   Swords,
-  BookOpen,
-  AlertTriangle,
   WifiOff,
-  Loader2,
 } from 'lucide-react';
+import { ECO_OPENINGS } from '../data/ecoOpenings';
+import type { TargetOpeningLine } from '../hooks/useOpeningExplorer';
+import { mergeLatestGames } from '../services/openingExplorer';
 import type {
   MoveRecord,
   OpeningDatabase,
@@ -19,23 +23,19 @@ import type {
   OpeningTimeRange,
   PlayerColor,
 } from '../types/chess';
-import { Chess } from 'chess.js';
-import { mergeLatestGames } from '../services/openingExplorer';
-import { useState } from 'react';
 import { OpeningSearchBox } from './OpeningSearchBox';
-import { ECO_OPENINGS } from '../data/ecoOpenings';
 
 interface OpeningExplorerPanelProps {
   db: OpeningDatabase;
   timeRange: OpeningTimeRange;
   subMode: OpeningSubMode;
   drillColor: PlayerColor;
+  targetLine: TargetOpeningLine | null;
+  isTargetLineComplete: boolean;
   data: OpeningExplorerData | null;
   isLoading: boolean;
-  error: string | null;
   moves: MoveRecord[];
   viewPly: number;
-  outOfBook: { playedSan: string; topMoves: string[] } | null;
   loadedMasterGame: { id: string; title: string; pgn: string } | null;
   isLoadingGame: boolean;
   masterGameError: string | null;
@@ -45,17 +45,13 @@ interface OpeningExplorerPanelProps {
   onChangeSubMode: (mode: OpeningSubMode) => void;
   onChangeDrillColor: (color: PlayerColor) => void;
   onRefresh: () => void;
-  onPlayMoveUci: (uci: string) => void;
   onJumpToPly: (ply: number) => void;
   onResetLine: () => void;
-  onRetryOutOfBook: () => void;
-  onDismissOutOfBook?: () => void;
+  onSelectOpeningLine: (opening: TargetOpeningLine) => void;
+  onSelectTargetLine: (line: TargetOpeningLine | null) => void;
   onLoadMasterGame: (game: OpeningGameRef) => void;
   onStudyMasterMove?: (prompt: string) => void;
-  onSelectTargetLine?: (line: { name: string; moves: string[] } | null) => void;
   onClearMasterGame: () => void;
-  onPlayVsBotFromHere: (targetMode: 'bot' | 'coach') => void;
-  onExplainOpeningIdeas: () => void;
 }
 
 function formatGameCount(n: number): string {
@@ -69,12 +65,12 @@ export function OpeningExplorerPanel({
   timeRange,
   subMode,
   drillColor,
+  targetLine,
+  isTargetLineComplete,
   data,
   isLoading,
-  error,
   moves,
   viewPly,
-  outOfBook,
   loadedMasterGame,
   isLoadingGame,
   masterGameError,
@@ -84,51 +80,73 @@ export function OpeningExplorerPanel({
   onChangeSubMode,
   onChangeDrillColor,
   onRefresh,
-  onPlayMoveUci,
   onJumpToPly,
   onResetLine,
-  onRetryOutOfBook,
-  onDismissOutOfBook,
+  onSelectOpeningLine,
+  onSelectTargetLine,
   onLoadMasterGame,
   onStudyMasterMove,
-  onSelectTargetLine,
   onClearMasterGame,
-  onPlayVsBotFromHere,
-  onExplainOpeningIdeas,
 }: OpeningExplorerPanelProps) {
-  const [openingFilter, setOpeningFilter] = useState("");
+  const [openingFilter, setOpeningFilter] = useState('');
   const totalGames = data ? data.white + data.draws + data.black : 0;
   const latestGames = mergeLatestGames(data, 5);
-  const openingEco = data?.opening?.eco ?? null;
-  const openingName = data?.opening?.name ?? (moves.length === 0 ? 'Starting Position' : 'Custom Position');
+  const openingEco = targetLine?.eco ?? data?.opening?.eco ?? null;
+  const openingName =
+    targetLine?.name ?? data?.opening?.name ?? (moves.length === 0 ? 'Starting Position' : 'Custom Position');
 
-  const handleSelectOpeningLine = (sanMoves: string[]) => {
-    onSelectTargetLine?.({ name: sanMoves.join(" "), moves: sanMoves });
-    onResetLine();
-    const sim = new Chess();
-    sanMoves.forEach((san, idx) => {
-      const m = sim.move(san);
-      if (m) {
-        const uci = m.from + m.to + (m.promotion ?? "");
-        setTimeout(() => onPlayMoveUci(uci), idx * 650);
-      }
-    });
+  const filteredOpenings = useMemo(() => {
+    const q = openingFilter.trim().toLowerCase();
+    if (q.length < 1) return ECO_OPENINGS;
+    return ECO_OPENINGS.filter(
+      (op) => op.eco.toLowerCase().includes(q) || op.name.toLowerCase().includes(q),
+    );
+  }, [openingFilter]);
+
+  const handleToggleTraining = () => {
+    if (subMode === 'drill') {
+      onChangeSubMode('explore');
+      return;
+    }
+    if (!targetLine && moves.length > 0) {
+      onSelectTargetLine({
+        eco: data?.opening?.eco,
+        name: data?.opening?.name ?? 'Custom Line',
+        moves: moves.map((m) => m.san),
+      });
+    }
+    onChangeSubMode('drill');
   };
 
   return (
     <aside
       aria-label="Opening Explorer"
-      className="flex flex-col bg-slate-900 overflow-hidden h-full lg:rounded-2xl lg:border lg:border-slate-800"
+      className="flex flex-col bg-slate-900 overflow-hidden h-full lg:border-slate-800"
     >
-      {/* Header: ECO Badge + Opening Name + Refresh */}
-      <div className="border-b border-slate-800 px-3.5 py-3 space-y-2.5 shrink-0">
-        <OpeningSearchBox onSelectMoves={handleSelectOpeningLine} query={openingFilter} onQueryChange={setOpeningFilter} />
+      {/* Header: Search + Opening Name + DB/Range Controls + Train Button */}
+      <div className="border-b border-slate-800 px-3 py-2.5 space-y-2 shrink-0">
+        <OpeningSearchBox
+          query={openingFilter}
+          onQueryChange={setOpeningFilter}
+          onSelectMoves={(sanMoves) => {
+            const match = ECO_OPENINGS.find(
+              (op) => op.moves.length === sanMoves.length && op.moves.every((m, i) => m === sanMoves[i]),
+            );
+            onSelectOpeningLine(
+              match
+                ? { eco: match.eco, name: match.name, moves: match.moves }
+                : { name: sanMoves.join(' '), moves: sanMoves },
+            );
+          }}
+          onSelectOpening={(op) => onSelectOpeningLine({ eco: op.eco, name: op.name, moves: op.moves })}
+        />
+
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 flex-wrap">
               <BookOpen className="h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
               {openingEco && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 font-mono text-[11px] font-bold text-amber-300">
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 font-mono text-[10px] font-bold text-amber-300">
                   {openingEco}
                 </span>
               )}
@@ -141,9 +159,7 @@ export function OpeningExplorerPanel({
                   <WifiOff className="h-3 w-3" /> Offline fallback
                 </span>
               )}
-              {data?.source === 'cache' && (
-                <span className="text-slate-500">· Cached</span>
-              )}
+              {data?.source === 'cache' && <span className="text-slate-500">· Cached</span>}
             </div>
           </div>
 
@@ -159,9 +175,8 @@ export function OpeningExplorerPanel({
           </button>
         </div>
 
-        {/* Mode, DB, and Time Range Controls */}
+        {/* DB and Time Range Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Masters vs Lichess */}
           <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800">
             <button
               type="button"
@@ -183,7 +198,6 @@ export function OpeningExplorerPanel({
             </button>
           </div>
 
-          {/* All Time vs 2020-2026 */}
           <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800">
             <button
               type="button"
@@ -206,44 +220,72 @@ export function OpeningExplorerPanel({
           </div>
         </div>
 
-        {/* Drill Color Selector */}
-        {subMode === 'drill' && (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-950/70 border border-slate-800 px-2.5 py-1.5">
-            <span className="text-[11px] font-medium text-slate-400">Practice as:</span>
-            <div className="inline-flex gap-1">
-              <button
-                type="button"
-                onClick={() => onChangeDrillColor('w')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                  drillColor === 'w'
-                    ? 'bg-slate-100 text-slate-950'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                White
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeDrillColor('b')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                  drillColor === 'b'
-                    ? 'bg-slate-700 text-slate-50 ring-1 ring-amber-400'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                Black
-              </button>
+        {/* White / Black Color Selector + Train Selected Opening */}
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 shrink-0">
+            <button
+              type="button"
+              onClick={() => onChangeDrillColor('w')}
+              aria-pressed={drillColor === 'w'}
+              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                drillColor === 'w'
+                  ? 'bg-slate-100 text-slate-950'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              White
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeDrillColor('b')}
+              aria-pressed={drillColor === 'b'}
+              className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                drillColor === 'b'
+                  ? 'bg-slate-700 text-slate-50 ring-1 ring-amber-400'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Black
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleTraining}
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+              subMode === 'drill'
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+            }`}
+          >
+            <Swords className="h-3.5 w-3.5 shrink-0" />
+            {subMode === 'drill' ? 'Stop Training' : 'Train Selected Opening'}
+          </button>
+        </div>
+
+        {/* Selected line completion banner */}
+        {isTargetLineComplete && targetLine && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300 min-w-0">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span className="truncate">Line complete: {targetLine.name}</span>
             </div>
+            <button
+              type="button"
+              onClick={onResetLine}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-[11px] font-semibold text-emerald-200 shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3" /> Retry
+            </button>
           </div>
         )}
+      </div>
 
-        <div className="flex items-center gap-1.5"><button type="button" onClick={() => { if (subMode !== "drill" && moves.length > 0) { onSelectTargetLine?.({ name: openingName, moves: moves.map((m) => m.san) }); } onChangeSubMode(subMode === "drill" ? "explore" : "drill"); }} className={"w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold cursor-pointer " + (subMode === "drill" ? "bg-emerald-500 text-slate-950" : "bg-amber-500 hover:bg-amber-400 text-slate-950")}><Swords className="h-3.5 w-3.5 shrink-0" />{subMode === "drill" ? "Stop Training" : "Train Selected Opening"}</button></div></div>
       {/* Scrollable Body */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain slate-scroll divide-y divide-slate-800/80">
-        {outOfBook && (<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4" role="dialog" aria-modal="true"><div className="w-full max-w-sm rounded-2xl border border-amber-500/40 bg-slate-900 p-5 shadow-2xl space-y-4"><div className="flex items-start gap-3"><div className="h-10 w-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0"><AlertTriangle className="h-5 w-5 text-amber-400" /></div><div className="space-y-1 min-w-0"><h3 className="text-sm font-bold text-slate-50">{loadedMasterGame ? "Deviated from Database Game" : "Out of Opening Book"}</h3><p className="text-xs text-slate-300 leading-relaxed">Your move <span className="font-mono font-bold text-amber-300">{outOfBook.playedSan}</span> leaves the established {db === "masters" ? "Masters" : "Lichess"} theory line.</p></div></div>{outOfBook.topMoves.length > 0 && (<div className="rounded-xl bg-slate-950/80 border border-slate-800 px-3 py-2 text-xs"><span className="text-slate-400">Main theory continuations: </span><span className="font-mono font-semibold text-emerald-300">{outOfBook.topMoves.join(", ")}</span></div>)}<div className="flex items-center gap-2 pt-1"><button type="button" onClick={onRetryOutOfBook} className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer">Undo &amp; Return to Line</button><button type="button" onClick={() => onDismissOutOfBook?.()} className="py-2 px-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer">Continue</button></div></div></div>)}
         {/* Loaded Master Game Controls */}
         {loadedMasterGame && (
-          <div className="px-3.5 py-2.5 bg-slate-950/70 space-y-2">
+          <div className="px-3 py-2.5 bg-slate-950/70 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-amber-300 truncate">
                 {loadedMasterGame.title}
@@ -277,41 +319,87 @@ export function OpeningExplorerPanel({
                 Next <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
-            <div className="flex items-center gap-1.5 pt-1"><button type="button" disabled={isExplaining || viewPly === 0} onClick={() => { const cur = moves[viewPly - 1]; onStudyMasterMove?.("In the database game " + loadedMasterGame.title + ", explain why " + (cur?.san ?? "the last move") + " (move " + viewPly + ") was played here, its strategic purpose, and what both sides are aiming for."); }} className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-amber-300 text-[11px] font-semibold cursor-pointer disabled:opacity-40"><Sparkles className="h-3 w-3 shrink-0" />Explain Move</button><button type="button" disabled={isExplaining} onClick={() => onStudyMasterMove?.("Summarize the key strategic lessons, opening plan, and decisive turning point of the database game: " + loadedMasterGame.title + ".")} className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold cursor-pointer disabled:opacity-40"><BookOpen className="h-3 w-3 shrink-0" />Key Lessons</button></div>
+            <div className="flex items-center gap-1.5 pt-0.5">
+              <button
+                type="button"
+                disabled={isExplaining || viewPly === 0}
+                onClick={() => {
+                  const cur = moves[viewPly - 1];
+                  onStudyMasterMove?.(
+                    `In the database game ${loadedMasterGame.title}, explain why ${cur?.san ?? 'the last move'} (move ${viewPly}) was played here, its strategic purpose, and what both sides are aiming for.`,
+                  );
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-amber-300 text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+              >
+                <Sparkles className="h-3 w-3 shrink-0" />
+                Explain Move
+              </button>
+              <button
+                type="button"
+                disabled={isExplaining}
+                onClick={() =>
+                  onStudyMasterMove?.(
+                    `Summarize the key strategic lessons, opening plan, and decisive turning point of the database game: ${loadedMasterGame.title}.`,
+                  )
+                }
+                className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+              >
+                <BookOpen className="h-3 w-3 shrink-0" />
+                Key Lessons
+              </button>
+            </div>
           </div>
         )}
 
         {/* Scrollable Available Openings List */}
-        <div className="px-3.5 py-2.5 space-y-1.5">
+        <div className="px-3 py-2.5 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] text-slate-400 font-medium">
-            <span>Available Openings</span>
-            <span>Click to load &amp; train</span>
+            <span>Available Openings ({filteredOpenings.length})</span>
+            <span>Click to load &amp; lock</span>
           </div>
-          <div className="max-h-64 overflow-y-auto space-y-1 pr-0.5 slate-scroll">
-            {ECO_OPENINGS.filter((op) => {
-              const q = openingFilter.trim().toLowerCase();
-              return !q || op.eco.toLowerCase().includes(q) || op.name.toLowerCase().includes(q);
-            }).map((op) => (
-              <button
-                key={op.eco + op.name}
-                type="button"
-                onClick={() => handleSelectOpeningLine(op.moves)}
-                className="w-full flex items-start justify-between gap-2 rounded-lg bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800/70 px-2.5 py-1.5 text-left transition-colors cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 font-mono text-[10px] font-bold text-amber-300 shrink-0">{op.eco}</span>
-                    <span className="text-xs font-semibold text-slate-100 truncate">{op.name}</span>
-                  </div>
-                  <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5">{op.moves.join(" ")}</div>
-                </div>
-              </button>
-            ))}
+          <div className="max-h-72 overflow-y-auto space-y-1 pr-0.5 slate-scroll">
+            {filteredOpenings.length === 0 ? (
+              <p className="text-xs text-slate-500 py-3 text-center">
+                No openings match &ldquo;{openingFilter}&rdquo;.
+              </p>
+            ) : (
+              filteredOpenings.map((op) => {
+                const isSelected =
+                  targetLine?.name === op.name &&
+                  targetLine.moves.length === op.moves.length;
+                return (
+                  <button
+                    key={`${op.eco}-${op.name}`}
+                    type="button"
+                    onClick={() => onSelectOpeningLine({ eco: op.eco, name: op.name, moves: op.moves })}
+                    className={`w-full flex items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-amber-500/15 border-amber-500/50'
+                        : 'bg-slate-950/60 hover:bg-slate-800/80 border-slate-800/70'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 font-mono text-[10px] font-bold text-amber-300 shrink-0">
+                          {op.eco}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-100 truncate">
+                          {op.name}
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                        {op.moves.join(' ')}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
 
         {/* Latest Master Games */}
-        <div className="px-3.5 py-3 space-y-2">
+        <div className="px-3 py-2.5 space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-semibold text-slate-300">Latest Master Games</h3>
             {isLoadingGame && <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />}
