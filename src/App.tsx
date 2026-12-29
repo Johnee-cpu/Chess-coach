@@ -6,6 +6,7 @@ import { CoachPanel } from './components/CoachPanel';
 import { PromotionModal } from './components/PromotionModal';
 import { BlunderModal } from './components/BlunderModal';
 import { SplashScreen } from './components/SplashScreen';
+import { GameReviewPanel } from './components/GameReviewPanel';
 
 export default function App() {
   const game = useChessGame();
@@ -20,6 +21,7 @@ export default function App() {
   };
 
   const isLiveOnlineMatch = game.mode === 'online' && !game.gameOver;
+  useEffect(() => { if (game.gameOver) setIsDrawerOpen(true); }, [game.gameOver]);
 
   // Auto-peek coach drawer on blunder or mistake (never during live online matches)
   useEffect(() => {
@@ -159,7 +161,9 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <CoachPanel
+              <div className="h-full overflow-y-auto space-y-4">
+                {game.gameOver && <GameReviewPanel moves={game.moves} viewPly={game.viewPly} onJumpToPly={game.jumpToPly} onAskCoachAboutMove={() => void game.requestHint()} />}
+                <CoachPanel
                 activeMoveRecord={game.activeMoveRecord}
                 moves={game.moves}
                 viewPly={game.viewPly}
@@ -183,6 +187,7 @@ export default function App() {
                   setIsDrawerOpen(false);
                 }}
               />
+              </div>
             )}
           </div>
         </div>

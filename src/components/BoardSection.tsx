@@ -275,7 +275,7 @@ export function BoardSection({
             </div>
           )}
 
-          <div className="w-full max-w-[min(96vw,calc(100dvh-285px))] lg:max-w-[min(540px,calc(100dvh-215px))] mx-auto flex flex-col">
+          <div className="w-full max-w-[min(96vw,calc(100dvh-285px))] lg:max-w-[min(100%,calc(100dvh-310px))] mx-auto flex flex-col">
             {renderPlayerStrip(topColor)}
 
             {/* Chessboard Container — stationary and full width */}
