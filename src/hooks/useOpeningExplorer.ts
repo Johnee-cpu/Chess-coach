@@ -162,7 +162,7 @@ export function useOpeningExplorer({
         if (pick) {
           onPlayUciMove(pick.uci);
         }
-      }, 400);
+      }, 650);
     }
   }, [isActive, subMode, loadedMasterGame, viewPly, moves, turn, drillColor, data, isLoading, outOfBook, onPlayUciMove]);
 
@@ -172,6 +172,8 @@ export function useOpeningExplorer({
       setOutOfBook(null);
       if (next === 'drill') {
         setLoadedMasterGame(null);
+        onResetBoard();
+        prevMoveCountRef.current = 0;
         onSetOrientation(drillColor === 'b' ? 'black' : 'white');
         if (drillColor === 'b' && moves.length === 0) {
           // Will trigger auto-reply after 400ms via effect

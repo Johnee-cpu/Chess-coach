@@ -206,8 +206,36 @@ export function BoardSection({
       };
     }
 
-if (isBookMove && lastMoveHighlight && !isLiveOnlineMatch) { const p = styles[lastMoveHighlight.to]?.backgroundImage; const u = "url(\"" + "data:image/svg+xml,%3Csvg xmlns=%27http://w3.org viewBox=%270 0 24 24%27%3E%3Ccircle cx=%2712%27 cy=%2712%27 r=%2711%27 fill=%27%23d97706%27 stroke=%27%23fef3c7%27 stroke-width=%271.5%27/%3E%3Cpath d=%27M7 7.5C7 6.7 7.7 6 8.5 6H11.5V17.5H8.5C7.7 17.5 7 18 7 18V7.5ZM17 7.5C17 6.7 16.3 6 15.5 6H12.5V17.5H15.5C16.3 17.5 17 18 17 18V7.5Z%27 fill=%27%23fffbeb%27/%3E%3C/svg%3E" + "\")"; styles[lastMoveHighlight.to] = { ...(styles[lastMoveHighlight.to] ?? {}), backgroundColor: "rgba(217, 119, 6, 0.34)", backgroundImage: p ? u + ", " + p : u, backgroundRepeat: "no-repeat", backgroundPosition: "top 3px right 3px", backgroundSize: "22px 22px", zIndex: 2 }; }
-    if (previewArrow && !isLiveOnlineMatch) { styles[previewArrow.startSquare] = { ...(styles[previewArrow.startSquare] ?? {}), boxShadow: "inset 0 0 0 4px #f59e0b, 0 0 16px rgba(245, 158, 11, 0.85)", backgroundColor: "rgba(245, 158, 11, 0.42)" }; styles[previewArrow.endSquare] = { ...(styles[previewArrow.endSquare] ?? {}), boxShadow: "inset 0 0 0 4px #38bdf8, 0 0 14px rgba(56, 189, 248, 0.75)", backgroundColor: "rgba(56, 189, 248, 0.32)" }; } else if (openingArrows.length > 0 && !isLiveOnlineMatch) { const t = openingArrows[0]; styles[t.startSquare] = { ...(styles[t.startSquare] ?? {}), boxShadow: "inset 0 0 0 2.5px rgba(245, 158, 11, 0.85)", backgroundColor: "rgba(245, 158, 11, 0.25)" }; }
+if (isBookMove && lastMoveHighlight && !isLiveOnlineMatch) {
+      const svg = "data:image/svg+xml;utf8,<svg xmlns='http://w3.org width='22' height='22' viewBox='0 0 24 24'><circle cx='12' cy='12' r='11' fill='%23d97706' stroke='%23fffbeb' stroke-width='2'/><path d='M7 7.5C7 6.7 7.7 6 8.5 6H11.5V17.5H8.5C7.7 17.5 7 18 7 18V7.5ZM17 7.5C17 6.7 16.3 6 15.5 6H12.5V17.5H15.5C16.3 17.5 17 18 17 18V7.5Z' fill='%23fffbeb'/></svg>";
+      styles[lastMoveHighlight.to] = {
+        ...(styles[lastMoveHighlight.to] ?? {}),
+        backgroundColor: "rgba(217, 119, 6, 0.42)",
+        boxShadow: "inset 0 0 0 3px #f59e0b",
+        backgroundImage: `url("${svg}")`,
+        backgroundRepeat: "no-repeat",
+        backgroundPosition: "top 2px right 2px",
+        backgroundSize: "20px 20px",
+      };
+    }
+    if (previewArrow && !isLiveOnlineMatch) {
+      styles[previewArrow.startSquare] = {
+        ...(styles[previewArrow.startSquare] ?? {}),
+        backgroundColor: "rgba(245, 158, 11, 0.55)",
+        boxShadow: "inset 0 0 0 4px #fbbf24",
+      };
+      styles[previewArrow.endSquare] = {
+        ...(styles[previewArrow.endSquare] ?? {}),
+        backgroundColor: "rgba(56, 189, 248, 0.45)",
+        boxShadow: "inset 0 0 0 4px #38bdf8",
+      };
+    } else if (openingArrows.length > 0 && !isLiveOnlineMatch) {
+      styles[openingArrows[0].startSquare] = {
+        ...(styles[openingArrows[0].startSquare] ?? {}),
+        backgroundColor: "rgba(245, 158, 11, 0.35)",
+        boxShadow: "inset 0 0 0 3px #f59e0b",
+      };
+    }
     return styles;
   }, [lastMoveHighlight, selectedSquare, legalTargets, captureTargets, checkSquare, highlightedKeySquare, isBookMove, previewArrow, openingArrows, isLiveOnlineMatch]);
 
@@ -295,7 +323,7 @@ if (isBookMove && lastMoveHighlight && !isLiveOnlineMatch) { const p = styles[la
             </div>
           )}
 
-          <div className="w-full max-w-[min(calc(100vw-24px),calc(100dvh-285px))] lg:max-w-[min(100%,calc(100dvh-250px),760px)] board-square-wrap mx-auto flex flex-col">
+          <div className="w-full max-w-[min(calc(100vw-24px),calc(100dvh-285px))] lg:max-w-[min(100%,calc(100dvh-235px),720px)] board-square-wrap mx-auto flex flex-col">
             <div className="mx-1 my-0.5 py-0.5 flex items-center gap-1.5 rounded-xl bg-slate-900/90 border border-slate-800 px-2 py-1"><div className="flex items-center gap-0.5 shrink-0"><button type="button" disabled={viewPly <= 0} onClick={() => onJumpToPly?.(0)} title="Start" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronFirst className="h-3.5 w-3.5" /></button><button type="button" disabled={viewPly <= 0} onClick={() => onJumpToPly?.(Math.max(0, viewPly - 1))} title="Back" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronLeft className="h-3.5 w-3.5" /></button><button type="button" disabled={viewPly >= totalPlies} onClick={() => onJumpToPly?.(Math.min(totalPlies, viewPly + 1))} title="Forward" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronRight className="h-3.5 w-3.5" /></button><button type="button" disabled={viewPly >= totalPlies} onClick={() => onJumpToPly?.(totalPlies)} title="Latest" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronLast className="h-3.5 w-3.5" /></button></div><div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar text-[11px] font-mono">{moves.length === 0 ? <span className="text-slate-500 px-1">Start position</span> : moves.map((m) => (<button key={m.ply} type="button" onClick={() => onJumpToPly?.(m.ply)} className={"shrink-0 px-1.5 py-0.5 rounded cursor-pointer " + (viewPly === m.ply ? "bg-amber-500/25 text-amber-300 font-bold" : "text-slate-300 hover:bg-slate-800")}>{m.color === "w" ? m.moveNumber + ". " : ""}{m.san}</button>))}</div></div>
             {renderPlayerStrip(topColor)}
 
@@ -309,7 +337,7 @@ if (isBookMove && lastMoveHighlight && !isLiveOnlineMatch) { const p = styles[la
                   allowDragging: !previewActive && isViewingLatest && !gameOver && !isBotThinking,
                   allowDrawingArrows: true,
                   showNotation: true,
-                  animationDurationInMs: 180,
+                  animationDurationInMs: 320,
                   arrows,
                   squareStyles,
                   darkSquareStyle: { backgroundColor: '#426072' },
@@ -407,7 +435,7 @@ if (isBookMove && lastMoveHighlight && !isLiveOnlineMatch) { const p = styles[la
         {/* Docked 2-line bottom Coach Bar — fixed to bottom on mobile, static on desktop */}
         {!isLiveOnlineMatch && (
         <div
-          className="fixed bottom-0 inset-x-0 z-30 lg:static lg:z-auto lg:mx-2.5 lg:mb-1 min-h-[56px] px-3.5 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] lg:py-3 lg:px-4 rounded-t-2xl lg:rounded-2xl bg-slate-900/95 lg:bg-slate-900/90 border-t lg:border border-slate-800 backdrop-blur-md flex flex-col gap-1.5 lg:gap-2 cursor-pointer hover:bg-slate-800/80 transition-colors"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 min-h-[56px] px-3.5 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] rounded-t-2xl bg-slate-900/95 border-t border-slate-800 backdrop-blur-md flex flex-col gap-1.5 cursor-pointer hover:bg-slate-800/80 transition-colors"
           onClick={onOpenDrawer}
           role="button"
           tabIndex={0}

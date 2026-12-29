@@ -104,7 +104,7 @@ export function OpeningExplorerPanel({
       const m = sim.move(san);
       if (m) {
         const uci = m.from + m.to + (m.promotion ?? "");
-        setTimeout(() => onPlayMoveUci(uci), idx * 35);
+        setTimeout(() => onPlayMoveUci(uci), idx * 650);
       }
     });
   };
@@ -155,28 +155,6 @@ export function OpeningExplorerPanel({
 
         {/* Mode, DB, and Time Range Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Explore vs Drill */}
-          <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800">
-            <button
-              type="button"
-              onClick={() => onChangeSubMode('explore')}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer ${
-                subMode === 'explore' ? 'bg-slate-800 text-amber-300' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Explore
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeSubMode('drill')}
-              className={`px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer ${
-                subMode === 'drill' ? 'bg-slate-800 text-amber-300' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Drill
-            </button>
-          </div>
-
           {/* Masters vs Lichess */}
           <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800">
             <button
@@ -255,10 +233,11 @@ export function OpeningExplorerPanel({
 
         {/* Quick Actions: Play vs Bot / Coach + Explain Opening Ideas */}
         <div className="flex items-center gap-1.5">
+          <button type="button" onClick={() => onChangeSubMode(subMode === 'drill' ? 'explore' : 'drill')} className={"shrink-0 inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-xs font-bold cursor-pointer " + (subMode === 'drill' ? "bg-emerald-500 text-slate-950" : "bg-amber-500 hover:bg-amber-400 text-slate-950")}>{subMode === 'drill' ? "Stop Training" : "Train Opening"}</button>
           <button
             type="button"
             onClick={() => onPlayVsBotFromHere('bot')}
-            className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer whitespace-nowrap truncate"
+            className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-semibold cursor-pointer whitespace-nowrap truncate"
           >
             <Swords className="h-3.5 w-3.5 shrink-0" />
             Play vs Bot from here
