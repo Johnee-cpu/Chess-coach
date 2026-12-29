@@ -16,7 +16,7 @@ const MODES: Array<{ id: GameMode; label: string; shortLabel: string; hasIcon?: 
   { id: 'bot', label: 'Bot Match', shortLabel: 'Bot' },
   { id: 'pass', label: 'Pass & Play', shortLabel: 'Pass' },
   { id: 'online', label: 'Online Room', shortLabel: 'Online' },
-  { id: 'openings', label: 'Openings Explorer', shortLabel: 'Openings', hasIcon: true },
+  { id: 'openings', label: 'Opening Explorer', shortLabel: 'Opening Explorer', hasIcon: true },
 ];
 
 export function TopBar({

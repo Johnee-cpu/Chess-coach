@@ -126,7 +126,7 @@ export function useOpeningExplorer({
 
   // Out-of-book detection & automatic opponent book reply in Drill mode
   useEffect(() => {
-    if (!isActive || subMode !== 'drill' || loadedMasterGame) return;
+    if (!isActive) return;
     if (viewPly !== moves.length) return;
 
     const lastMove = moves[moves.length - 1];
@@ -139,7 +139,9 @@ export function useOpeningExplorer({
     // If user just moved and the resulting position has 0 games in the database, flag out-of-book
     const totalGames = data.white + data.draws + data.black;
     const isUserColor = subMode === 'drill' ? lastMove?.color === drillColor : true;
-    if (justPlayedNewMove && lastMove && isUserColor && totalGames === 0 && data.moves.length === 0) {
+    const inTopMoves = prevDataMovesRef.current.length === 0 || prevDataMovesRef.current.includes(lastMove?.san ?? "");
+    const leftTheory = (totalGames === 0 && data.moves.length === 0) || (subMode === 'drill' && !inTopMoves && totalGames < 5);
+    if (justPlayedNewMove && lastMove && isUserColor && leftTheory) {
       setOutOfBook({
         playedSan: lastMove.san,
         topMoves: prevDataMovesRef.current,

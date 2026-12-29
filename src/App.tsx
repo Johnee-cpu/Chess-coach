@@ -70,7 +70,7 @@ export default function App() {
 
       <main className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden w-full max-w-7xl mx-auto lg:px-6 lg:py-5 overflow-hidden phone-landscape-shell">
         {/* Board Section: Always visible and stationary */}
-        <div className="w-full lg:w-[54%] lg:shrink-0 flex flex-col phone-landscape-board">
+        <div className="w-full lg:w-[64%] lg:shrink-0 flex flex-col phone-landscape-board">
           <BoardSection
             mode={game.mode}
             botElo={game.botElo}
