@@ -3,10 +3,14 @@ import { ECO_OPENINGS } from '../data/ecoOpenings';
 
 interface OpeningSearchBoxProps {
   onSelectMoves: (moves: string[]) => void;
+  query?: string;
+  onQueryChange?: (q: string) => void;
 }
 
 export const OpeningSearchBox: React.FC<OpeningSearchBoxProps> = ({ onSelectMoves }) => {
-  const [query, setQuery] = useState('');
+  const [internalQuery, setInternalQuery] = useState('');
+  const query = externalQuery !== undefined ? externalQuery : internalQuery;
+  const setQuery = (val: string) => { setInternalQuery(val); onQueryChange?.(val); };
 
   const filteredOpenings = useMemo(() => {
     const trimmed = query.trim().toLowerCase();
