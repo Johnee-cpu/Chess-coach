@@ -19,7 +19,9 @@ import type {
   OpeningTimeRange,
   PlayerColor,
 } from '../types/chess';
+import { Chess } from 'chess.js';
 import { mergeLatestGames } from '../services/openingExplorer';
+import { OpeningSearchBox } from './OpeningSearchBox';
 
 interface OpeningExplorerPanelProps {
   db: OpeningDatabase;
@@ -91,6 +93,18 @@ export function OpeningExplorerPanel({
   const openingEco = data?.opening?.eco ?? null;
   const openingName = data?.opening?.name ?? (moves.length === 0 ? 'Starting Position' : 'Custom Position');
 
+  const handleSelectOpeningLine = (sanMoves: string[]) => {
+    onResetLine();
+    const sim = new Chess();
+    sanMoves.forEach((san, idx) => {
+      const m = sim.move(san);
+      if (m) {
+        const uci = m.from + m.to + (m.promotion ?? "");
+        setTimeout(() => onPlayMoveUci(uci), idx * 35);
+      }
+    });
+  };
+
   return (
     <aside
       aria-label="Opening Explorer"
@@ -98,6 +112,7 @@ export function OpeningExplorerPanel({
     >
       {/* Header: ECO Badge + Opening Name + Refresh */}
       <div className="border-b border-slate-800 px-3.5 py-3 space-y-2.5 shrink-0">
+        <OpeningSearchBox onSelectMoves={handleSelectOpeningLine} />
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 flex-wrap">
