@@ -119,7 +119,7 @@ export default function App() {
             fixed inset-x-0 bottom-0 z-40 transform transition-transform duration-300 ease-in-out bg-slate-900 border-t border-slate-800 rounded-t-3xl
             lg:relative lg:inset-auto lg:z-0 lg:translate-y-0 lg:flex-1 lg:min-w-0 lg:bg-transparent lg:border-t-0 lg:rounded-none lg:ml-5 lg:h-full
             ${isDrawerOpen && !isLiveOnlineMatch ? 'translate-y-0' : 'translate-y-full lg:translate-y-0'}
-            max-h-[82dvh] lg:max-h-full min-h-0 flex flex-col pb-[env(safe-area-inset-bottom,12px)] lg:pb-0
+            max-h-[82dvh] lg:max-h-full min-h-0 flex flex-col pb-[max(0.65rem,env(safe-area-inset-bottom))] lg:pb-0
           `}
         >
           {/* Drawer Handle + Collapse Header (Mobile Only) */}
@@ -144,7 +144,7 @@ export default function App() {
 
           <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
             {isLiveOnlineMatch ? (
-              <div className="h-full overflow-y-auto p-4 lg:p-6 flex flex-col gap-4">
+              <div className="h-full overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] p-4 lg:p-6 flex flex-col gap-4">
                 <div className="rounded-2xl border border-emerald-500/30 bg-slate-900/90 p-5 text-center space-y-2">
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
                     Fair-Play Mode Active
@@ -174,7 +174,7 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 px-2 pb-4 lg:px-0 lg:pb-0">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] space-y-3 px-2 pb-4 lg:px-0 lg:pb-0">
                 {game.gameOver && (
                   <GameReviewPanel
                     moves={game.moves}

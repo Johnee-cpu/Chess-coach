@@ -32,7 +32,7 @@ export function TopBar({
     <header className="w-full border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">
       <div className="mx-auto max-w-7xl px-3 sm:px-5">
         {/* Main Header Row */}
-        <div className="flex h-14 items-center justify-between gap-3">
+        <div className="flex h-12 lg:h-14 items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
             <span
               className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-lg font-semibold text-amber-400"
@@ -75,7 +75,7 @@ export function TopBar({
             onClick={onToggleSound}
             aria-label={soundEnabled ? 'Mute chess sounds' : 'Enable chess sounds'}
             title={soundEnabled ? 'Mute sounds' : 'Enable sounds'}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="flex h-9 w-9 lg:h-10 lg:w-10 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-slate-500" />}
           </button>
@@ -84,7 +84,7 @@ export function TopBar({
         {/* Mobile / Tablet Mode Selector */}
         <nav
           aria-label="Game mode mobile"
-          className="flex lg:hidden items-center gap-1 overflow-x-auto pb-2.5 slate-scroll"
+          className="flex lg:hidden items-center gap-1 overflow-x-auto pb-1.5 slate-scroll"
         >
           {MODES.map((item) => {
             const active = mode === item.id;
@@ -93,7 +93,7 @@ export function TopBar({
                 key={item.id}
                 type="button"
                 onClick={() => onModeChange(item.id)}
-                className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 border transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                className={`min-h-[34px] px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 border transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                   active
                     ? 'bg-slate-800 border-amber-500/40 text-amber-300'
                     : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-100'
@@ -107,7 +107,7 @@ export function TopBar({
 
         {/* Bot Elo Slider Row */}
         {showEloSlider && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-800/70 py-2.5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-800/70 py-1.5 lg:py-2.5">
             <div className="flex items-baseline gap-2 shrink-0">
               <label
                 htmlFor="bot-elo-slider"

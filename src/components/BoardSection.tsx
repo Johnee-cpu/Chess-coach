@@ -264,7 +264,7 @@ export function BoardSection({
       <div className="flex flex-col w-full shrink-0">
         {/* Mobile horizontal evaluation bar */}
         {!isLiveOnlineMatch && (
-          <div className="lg:hidden px-1 mb-1 shrink-0">
+          <div className="lg:hidden px-2 mb-0.5 shrink-0">
             <EvalBar score={score} orientation={orientation} layout="horizontal" isEvaluating={isEvaluating} />
           </div>
         )}
@@ -276,7 +276,7 @@ export function BoardSection({
             </div>
           )}
 
-          <div className="w-full max-w-[min(96vw,calc(100dvh-285px))] lg:max-w-[min(100%,calc(100dvh-310px))] mx-auto flex flex-col">
+          <div className="w-full max-w-[min(calc(100vw-24px),calc(100dvh-330px))] lg:max-w-[min(100%,calc(100dvh-345px),620px)] mx-auto flex flex-col">
             {renderPlayerStrip(topColor)}
 
             {/* Chessboard Container — stationary and full width */}
@@ -347,19 +347,19 @@ export function BoardSection({
       </div>
 
       {/* Action and Coach Bars — Scrollable area below board on mobile */}
-      <div className="flex-1 min-h-0 overflow-y-auto pb-20 lg:overflow-visible lg:pb-0">
+      <div className="flex-1 min-h-0 overflow-y-auto pb-24 lg:overflow-visible lg:pb-0">
         {/* Compact single-row action bar */}
         <div className="flex items-center gap-2 px-2.5 py-1.5 shrink-0 overflow-x-auto no-scrollbar">
           <button
             onClick={onNewGame}
-            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
+            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-1.5 lg:py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
           >
             <RotateCcw className="h-4 w-4" />
             <span className="text-[10px] font-medium">New</span>
           </button>
           <button
             onClick={onFlipBoard}
-            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
+            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-1.5 lg:py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white"
           >
             <FlipVertical2 className="h-4 w-4" />
             <span className="text-[10px] font-medium">Flip</span>
@@ -367,7 +367,7 @@ export function BoardSection({
           <button
             disabled={!canUndo}
             onClick={onUndo}
-            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-30"
+            className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-1.5 lg:py-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white disabled:opacity-30"
           >
             <Undo2 className="h-4 w-4" />
             <span className="text-[10px] font-medium">Undo</span>
@@ -376,7 +376,7 @@ export function BoardSection({
             <button
               disabled={isCoachLoading || Boolean(gameOver)}
               onClick={onAskHint}
-              className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold"
+              className="flex-1 min-w-[70px] flex flex-col items-center justify-center gap-1 py-1.5 lg:py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold"
             >
               <Lightbulb className="h-4 w-4" />
               <span className="text-[10px]">{isCoachLoading ? '...' : 'Hint'}</span>
@@ -384,10 +384,10 @@ export function BoardSection({
           )}
         </div>
 
-        {/* Docked 2-line bottom Coach Bar */}
+        {/* Docked 2-line bottom Coach Bar — fixed to bottom on mobile, static on desktop */}
         {!isLiveOnlineMatch && (
         <div
-          className="mx-2.5 mb-3 lg:mb-1 min-h-[56px] py-3 px-4 pb-[env(safe-area-inset-bottom,12px)] lg:pb-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex flex-col gap-2 cursor-pointer hover:bg-slate-800/80 transition-colors"
+          className="fixed bottom-0 inset-x-0 z-30 lg:static lg:z-auto lg:mx-2.5 lg:mb-1 min-h-[56px] px-3.5 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] lg:py-3 lg:px-4 rounded-t-2xl lg:rounded-2xl bg-slate-900/95 lg:bg-slate-900/90 border-t lg:border border-slate-800 backdrop-blur-md flex flex-col gap-1.5 lg:gap-2 cursor-pointer hover:bg-slate-800/80 transition-colors"
           onClick={onOpenDrawer}
           role="button"
           tabIndex={0}
