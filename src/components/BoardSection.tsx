@@ -4,6 +4,7 @@ import type { Arrow } from 'react-chessboard';
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   FlipVertical2,
   Lightbulb,
   RotateCcw,
@@ -346,7 +347,7 @@ export function BoardSection({
       </div>
 
       {/* Action and Coach Bars — Scrollable area below board on mobile */}
-      <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-visible">
+      <div className="flex-1 min-h-0 overflow-y-auto pb-20 lg:overflow-visible lg:pb-0">
         {/* Compact single-row action bar */}
         <div className="flex items-center gap-2 px-2.5 py-1.5 shrink-0 overflow-x-auto no-scrollbar">
           <button
@@ -386,13 +387,22 @@ export function BoardSection({
         {/* Docked 2-line bottom Coach Bar */}
         {!isLiveOnlineMatch && (
         <div
-          className="mx-2.5 mb-3 lg:mb-1 rounded-2xl bg-slate-900/80 border border-slate-800 p-2.5 lg:p-3 flex flex-col gap-2 cursor-pointer hover:bg-slate-800/80 transition-colors"
+          className="mx-2.5 mb-3 lg:mb-1 min-h-[56px] py-3 px-4 pb-[env(safe-area-inset-bottom,12px)] lg:pb-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex flex-col gap-2 cursor-pointer hover:bg-slate-800/80 transition-colors"
           onClick={onOpenDrawer}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpenDrawer();
+            }
+          }}
+          aria-label="Expand AI Coach drawer"
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               {classMeta && (
-                <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${classMeta.dotColor} bg-slate-950/50`}>
+                <span className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${classMeta.dotColor} bg-slate-950/50`}>
                   {classMeta.symbol}
                 </span>
               )}
@@ -400,7 +410,10 @@ export function BoardSection({
                 {isCoachLoading ? 'Coach is thinking...' : coachInsight?.headline || 'Ready for your move'}
               </h4>
             </div>
-            <span className="text-[10px] font-mono text-slate-500 shrink-0">AI COACH</span>
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 shrink-0">
+              AI COACH
+              <ChevronUp className="h-3.5 w-3.5 text-amber-400 lg:hidden" aria-hidden="true" />
+            </span>
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">

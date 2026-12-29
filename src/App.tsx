@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { useChessGame } from './hooks/useChessGame';
 import { TopBar } from './components/TopBar';
 import { BoardSection } from './components/BoardSection';
@@ -118,15 +119,27 @@ export default function App() {
             fixed inset-x-0 bottom-0 z-40 transform transition-transform duration-300 ease-in-out bg-slate-900 border-t border-slate-800 rounded-t-3xl
             lg:relative lg:inset-auto lg:z-0 lg:translate-y-0 lg:flex-1 lg:min-w-0 lg:bg-transparent lg:border-t-0 lg:rounded-none lg:ml-5 lg:h-full
             ${isDrawerOpen && !isLiveOnlineMatch ? 'translate-y-0' : 'translate-y-full lg:translate-y-0'}
-            max-h-[85dvh] lg:max-h-full min-h-0 flex flex-col
+            max-h-[82dvh] lg:max-h-full min-h-0 flex flex-col pb-[env(safe-area-inset-bottom,12px)] lg:pb-0
           `}
         >
-          {/* Drawer Handle (Mobile Only) */}
+          {/* Drawer Handle + Collapse Header (Mobile Only) */}
           <div
-            className="lg:hidden w-full flex justify-center py-2.5 shrink-0 cursor-pointer"
+            className="lg:hidden w-full flex items-center justify-between px-4 py-2.5 border-b border-slate-800/80 shrink-0 cursor-pointer"
             onClick={() => setIsDrawerOpen(false)}
           >
-            <div className="w-12 h-1.5 bg-slate-700 rounded-full" />
+            <div className="w-12 h-1.5 bg-slate-700 rounded-full" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsDrawerOpen(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              aria-label="Close AI Coach drawer"
+            >
+              <ChevronDown className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              Close
+            </button>
           </div>
 
           <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
