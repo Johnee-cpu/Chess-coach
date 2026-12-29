@@ -17,6 +17,7 @@ import {
 import type { ChatMessage, CoachInsight, MoveRecord } from '../types/chess';
 import { CLASSIFICATION_META, groupMovesIntoPairs } from '../utils/chessHelpers';
 import { formatScore } from '../engine/evaluator';
+import { ECO_OPENINGS, EcoOpening } from '../data/ecoOpenings';
 
 interface CoachPanelProps {
   activeMoveRecord: MoveRecord | null;
@@ -44,6 +45,9 @@ interface CoachPanelProps {
   onSendQuestion: (question: string) => void;
   onCloseDrawer?: () => void;
   onUndoBlunder?: () => void;
+  onPlayOpening?: (moves: string[]) => void;
+  onSelectOpening?: (moves: string[]) => void;
+  onPlayLine?: (moves: string[]) => void;
 }
 
 const STARTER_PROMPTS = [
@@ -93,8 +97,38 @@ export function CoachPanel({
 }: CoachPanelProps) {
   const [question, setQuestion] = useState('');
   const [activePrompt, setActivePrompt] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const moveListEndRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  const trimmedSearchQuery = searchQuery.trim();
+  const filteredOpenings = trimmedSearchQuery.length >= 1
+    ? ECO_OPENINGS.filter((op) => {
+        const q = trimmedSearchQuery.toLowerCase();
+        return (
+          op.eco.toLowerCase().includes(q) ||
+          op.name.toLowerCase().includes(q)
+        );
+      }).sort((a, b) => {
+        const q = trimmedSearchQuery.toLowerCase();
+        const aEcoPrefix = a.eco.toLowerCase().startsWith(q);
+        const bEcoPrefix = b.eco.toLowerCase().startsWith(q);
+        const aNamePrefix = a.name.toLowerCase().startsWith(q);
+        const bNamePrefix = b.name.toLowerCase().startsWith(q);
+        const aPrefix = aEcoPrefix || aNamePrefix;
+        const bPrefix = bEcoPrefix || bNamePrefix;
+        if (aPrefix && !bPrefix) return -1;
+        if (!aPrefix && bPrefix) return 1;
+        return 0;
+      })
+    : [];
+
+  const handleSelectOpening = (op: EcoOpening) => {
+    setSearchQuery('');
+    onPlayOpening?.(op.moves);
+    onSelectOpening?.(op.moves);
+    onPlayLine?.(op.moves);
+  };
 
   const pairs = groupMovesIntoPairs(moves);
   const classification = activeMoveRecord?.classification ?? null;

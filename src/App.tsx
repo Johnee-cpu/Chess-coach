@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
 import { useChessGame } from './hooks/useChessGame';
 import { TopBar } from './components/TopBar';
 import { BoardSection } from './components/BoardSection';
@@ -8,9 +7,6 @@ import { PromotionModal } from './components/PromotionModal';
 import { BlunderModal } from './components/BlunderModal';
 import { SplashScreen } from './components/SplashScreen';
 import { GameReviewPanel } from './components/GameReviewPanel';
-import { OpeningExplorerPanel } from './components/OpeningExplorerPanel';
-import { ErrorBoundary } from './components/ErrorBoundary';
-import { useOpeningExplorer } from './hooks/useOpeningExplorer';
 
 export default function App() {
   const game = useChessGame();
@@ -25,19 +21,6 @@ export default function App() {
   };
 
   const isLiveOnlineMatch = game.mode === 'online' && !game.gameOver;
-  const isOpeningsMode = game.mode === 'openings';
-  const openingExplorer = useOpeningExplorer({
-    mode: game.mode,
-    viewedFen: game.viewedFen,
-    turn: game.turn,
-    moves: game.moves,
-    viewPly: game.viewPly,
-    onPlayUciMove: game.playUciMove,
-    onUndoSingleMove: game.undoMove,
-    onResetBoard: () => game.newGame(),
-    onLoadPgn: game.loadPgnPosition,
-    onSetOrientation: game.setOrientation,
-  });
   useEffect(() => { if (game.gameOver) setIsDrawerOpen(true); }, [game.gameOver]);
 
   // Auto-peek coach drawer on blunder or mistake (never during live online matches)
@@ -58,18 +41,20 @@ export default function App() {
     <div className="h-[100dvh] overflow-hidden bg-slate-950 text-slate-100 flex flex-col">
       {showSplash && <SplashScreen onFinish={handleSplashFinish} />}
 
-      <TopBar
-        mode={game.mode}
-        onModeChange={game.setMode}
-        botElo={game.botElo}
-        onBotEloChange={game.setBotElo}
-        soundEnabled={game.soundEnabled}
-        onToggleSound={() => game.setSoundEnabled((prev) => !prev)}
-      />
+      <div className="phone-landscape-hide-drawer">
+        <TopBar
+          mode={game.mode}
+          onModeChange={game.setMode}
+          botElo={game.botElo}
+          onBotEloChange={game.setBotElo}
+          soundEnabled={game.soundEnabled}
+          onToggleSound={() => game.setSoundEnabled((prev) => !prev)}
+        />
+      </div>
 
-      <main className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden w-full max-w-7xl mx-auto lg:px-5 lg:py-3 overflow-hidden">
+      <main className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden w-full max-w-7xl mx-auto lg:px-6 lg:py-5 overflow-hidden phone-landscape-shell">
         {/* Board Section: Always visible and stationary */}
-        <div className="w-full lg:w-[58%] lg:min-h-0 flex flex-col">
+        <div className="w-full lg:w-[1.2fr] flex flex-col phone-landscape-board">
           <BoardSection
             mode={game.mode}
             botElo={game.botElo}
@@ -133,34 +118,33 @@ export default function App() {
         <div
           className={`
             fixed inset-x-0 bottom-0 z-40 transform transition-transform duration-300 ease-in-out bg-slate-900 border-t border-slate-800 rounded-t-3xl
-            lg:relative lg:inset-auto lg:z-0 lg:translate-y-0 lg:flex-1 lg:min-w-0 lg:bg-transparent lg:border-t-0 lg:rounded-none lg:ml-5 lg:h-full
+            lg:relative lg:inset-auto lg:z-0 lg:translate-y-0 lg:flex-1 lg:bg-transparent lg:border-t-0 lg:rounded-none lg:ml-6 lg:h-full
             ${isDrawerOpen && !isLiveOnlineMatch ? 'translate-y-0' : 'translate-y-full lg:translate-y-0'}
-            max-h-[82dvh] lg:max-h-full min-h-0 flex flex-col pb-[max(0.65rem,env(safe-area-inset-bottom))] lg:pb-0
+            max-h-[85vh] lg:max-h-full flex flex-col phone-landscape-panel
           `}
         >
-          {/* Drawer Handle + Collapse Header (Mobile Only) */}
+          {/* Drawer Handle (Mobile Only) */}
           <div
-            className="lg:hidden w-full flex items-center justify-between px-4 py-2.5 border-b border-slate-800/80 shrink-0 cursor-pointer"
+            className="lg:hidden w-full flex justify-center py-3 cursor-pointer phone-landscape-hide-drawer"
             onClick={() => setIsDrawerOpen(false)}
           >
-            <div className="w-12 h-1.5 bg-slate-700 rounded-full" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsDrawerOpen(false);
-              }}
-              className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
-              aria-label="Close AI Coach drawer"
-            >
-              <ChevronDown className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-              Close
-            </button>
+            <div className="w-12 h-1.5 bg-slate-700 rounded-full" />
           </div>
 
-          <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+          <div className="phone-landscape-panel-topbar">
+            <TopBar
+              mode={game.mode}
+              onModeChange={game.setMode}
+              botElo={game.botElo}
+              onBotEloChange={game.setBotElo}
+              soundEnabled={game.soundEnabled}
+              onToggleSound={() => game.setSoundEnabled((prev) => !prev)}
+            />
+          </div>
+
+          <div className="flex-1 overflow-hidden">
             {isLiveOnlineMatch ? (
-              <div className="h-full overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] p-4 lg:p-6 flex flex-col gap-4">
+              <div className="h-full overflow-y-auto p-4 lg:p-6 flex flex-col gap-4 phone-landscape-panel">
                 <div className="rounded-2xl border border-emerald-500/30 bg-slate-900/90 p-5 text-center space-y-2">
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
                     Fair-Play Mode Active
@@ -189,82 +173,33 @@ export default function App() {
                   )}
                 </div>
               </div>
-            ) : isOpeningsMode ? (
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-2 pb-4 lg:px-0 lg:pb-0">
-                <ErrorBoundary fallbackTitle="Opening Explorer unavailable">
-                  <OpeningExplorerPanel
-                    db={openingExplorer.db}
-                    timeRange={openingExplorer.timeRange}
-                    subMode={openingExplorer.subMode}
-                    drillColor={openingExplorer.drillColor}
-                    data={openingExplorer.data}
-                    isLoading={openingExplorer.isLoading}
-                    error={openingExplorer.error}
-                    moves={game.moves}
-                    viewPly={game.viewPly}
-                    outOfBook={openingExplorer.outOfBook}
-                    loadedMasterGame={openingExplorer.loadedMasterGame}
-                    isLoadingGame={openingExplorer.isLoadingGame}
-                    masterGameError={openingExplorer.masterGameError}
-                    isExplaining={game.isChatLoading}
-                    onChangeDb={openingExplorer.setDb}
-                    onChangeTimeRange={openingExplorer.setTimeRange}
-                    onChangeSubMode={openingExplorer.setSubMode}
-                    onChangeDrillColor={openingExplorer.setDrillColor}
-                    onRefresh={openingExplorer.refresh}
-                    onPlayMoveUci={(uci) => game.playUciMove(uci)}
-                    onJumpToPly={game.jumpToPly}
-                    onResetLine={openingExplorer.resetLine}
-                    onRetryOutOfBook={openingExplorer.retryOutOfBook}
-                    onLoadMasterGame={(g) => void openingExplorer.loadMasterGame(g)}
-                    onClearMasterGame={openingExplorer.clearMasterGame}
-                    onPlayVsBotFromHere={game.playVsBotFromCurrentPosition}
-                    onExplainOpeningIdeas={() => {
-                      const eco = openingExplorer.data?.opening?.eco ?? '';
-                      const name = openingExplorer.data?.opening?.name ?? 'this opening';
-                      void game.sendCoachQuestion(
-                        `Explain the main strategic plans, piece placement, and key tactical ideas in ${eco ? `${eco} ` : ''}${name}.`,
-                      );
-                    }}
-                  />
-                </ErrorBoundary>
-              </div>
             ) : (
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] space-y-3 px-2 pb-4 lg:px-0 lg:pb-0">
-                <ErrorBoundary fallbackTitle="Coach Panel unavailable">
-                  {game.gameOver && (
-                  <GameReviewPanel
-                    moves={game.moves}
-                    viewPly={game.viewPly}
-                    onJumpToPly={game.jumpToPly}
-                    onAskCoachAboutMove={() => void game.requestHint()}
-                  />
-                )}
+              <div className="h-full overflow-y-auto space-y-4 phone-landscape-panel">
+                {game.gameOver && <GameReviewPanel moves={game.moves} viewPly={game.viewPly} onJumpToPly={game.jumpToPly} onAskCoachAboutMove={() => void game.requestHint()} />}
                 <CoachPanel
-                  activeMoveRecord={game.activeMoveRecord}
-                  moves={game.moves}
-                  viewPly={game.viewPly}
-                  coachInsight={game.coachInsight}
-                  isCoachLoading={game.isCoachLoading}
-                  coachError={game.coachError}
-                  suggestedLine={game.suggestedLineData}
-                  previewActive={game.previewActive}
-                  chatMessages={game.chatMessages}
-                  isChatLoading={game.isChatLoading}
-                  chatError={game.chatError}
-                  onTogglePreview={game.togglePreview}
-                  onJumpToPly={game.jumpToPly}
-                  onHighlightKeySquare={game.pulseKeySquare}
-                  onRetryCoach={game.retryLastCoachRequest}
-                  onAskHint={() => void game.requestHint()}
-                  onSendQuestion={(q) => void game.sendCoachQuestion(q)}
-                  onCloseDrawer={() => setIsDrawerOpen(false)}
-                  onUndoBlunder={() => {
-                    game.undoBlunderMove();
-                    setIsDrawerOpen(false);
-                  }}
-                />
-                </ErrorBoundary>
+                activeMoveRecord={game.activeMoveRecord}
+                moves={game.moves}
+                viewPly={game.viewPly}
+                coachInsight={game.coachInsight}
+                isCoachLoading={game.isCoachLoading}
+                coachError={game.coachError}
+                suggestedLine={game.suggestedLineData}
+                previewActive={game.previewActive}
+                chatMessages={game.chatMessages}
+                isChatLoading={game.isChatLoading}
+                chatError={game.chatError}
+                onTogglePreview={game.togglePreview}
+                onJumpToPly={game.jumpToPly}
+                onHighlightKeySquare={game.pulseKeySquare}
+                onRetryCoach={game.retryLastCoachRequest}
+                onAskHint={() => void game.requestHint()}
+                onSendQuestion={(q) => void game.sendCoachQuestion(q)}
+                onCloseDrawer={() => setIsDrawerOpen(false)}
+                onUndoBlunder={() => {
+                  game.undoBlunderMove();
+                  setIsDrawerOpen(false);
+                }}
+              />
               </div>
             )}
           </div>

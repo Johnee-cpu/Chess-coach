@@ -101,3 +101,54 @@ input[type="range"].elo-slider:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .phone-landscape-shell {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    height: 100dvh !important;
+    width: 100vw !important;
+    overflow: hidden !important;
+    padding: 6px 8px !important;
+    gap: 8px !important;
+  }
+
+  .phone-landscape-board {
+    height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    width: auto !important;
+    aspect-ratio: 1 / 1 !important;
+    flex-shrink: 0 !important;
+  }
+
+  .phone-landscape-panel {
+    flex: 1 !important;
+    height: 100% !important;
+    min-width: 0 !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+    position: relative !important;
+    inset: auto !important;
+    transform: none !important;
+    background: transparent !important;
+    border-top: none !important;
+    border-radius: 0 !important;
+    margin-left: 0 !important;
+    max-height: none !important;
+  }
+
+  .phone-landscape-hide-drawer {
+    display: none !important;
+  }
+
+  .phone-landscape-panel-topbar {
+    display: block !important;
+  }
+}
+
+@media (orientation: portrait), (min-height: 561px) {
+  .phone-landscape-panel-topbar {
+    display: none !important;
+  }
+}
