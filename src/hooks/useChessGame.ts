@@ -1398,6 +1398,104 @@ export function useChessGame() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const playUciMove = useCallback(
+    (uci: string): boolean => {
+      if (!uci || uci.length < 4) return false;
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const promotion = uci.length > 4 ? (uci[4] as PieceSymbol) : undefined;
+      return commitMove(from, to, promotion);
+    },
+    [commitMove],
+  );
+
+  const loadPgnPosition = useCallback((rawPgn: string) => {
+    if (!rawPgn.trim()) return;
+    if (botTimerRef.current) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+    const rebuilt = new Chess();
+    try {
+      rebuilt.loadPgn(rawPgn);
+    } catch {
+      return;
+    }
+    const historyVerbose = rebuilt.history({ verbose: true });
+    const replay = new Chess();
+    const records: MoveRecord[] = [];
+    for (let i = 0; i < historyVerbose.length; i++) {
+      const h = historyVerbose[i];
+      const fenBefore = replay.fen();
+      const moved = replay.move({ from: h.from, to: h.to, promotion: h.promotion });
+      if (!moved) break;
+      records.push({
+        ply: i + 1,
+        moveNumber: Math.floor(i / 2) + 1,
+        color: moved.color,
+        san: moved.san,
+        from: moved.from,
+        to: moved.to,
+        piece: moved.piece,
+        captured: moved.captured,
+        promotion: moved.promotion,
+        fenBefore,
+        fenAfter: replay.fen(),
+        evalBeforeCp: null,
+        evalAfterCp: null,
+        evalDisplay: '0.0',
+        classification: null,
+      });
+    }
+    gameRef.current = replay;
+    setLiveFen(replay.fen());
+    setPgn(replay.pgn());
+    setMoves(records);
+    setViewPly(0);
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setPreviewActive(false);
+    setPreviewStep(0);
+  }, []);
+
+  const playVsBotFromCurrentPosition = useCallback(
+    (targetMode: 'bot' | 'coach') => {
+      if (botTimerRef.current) {
+        window.clearTimeout(botTimerRef.current);
+        botTimerRef.current = null;
+      }
+      const targetMoves = movesRef.current.slice(0, viewPly);
+      const replay = new Chess();
+      const trimmedRecords: MoveRecord[] = [];
+      for (const m of targetMoves) {
+        const fenBefore = replay.fen();
+        const moved = replay.move({ from: m.from, to: m.to, promotion: m.promotion });
+        if (!moved) break;
+        trimmedRecords.push({
+          ...m,
+          fenBefore,
+          fenAfter: replay.fen(),
+        });
+      }
+      gameRef.current = replay;
+      const sideToMove = replay.turn();
+      setPlayerColor(sideToMove);
+      playerColorRef.current = sideToMove;
+      setOrientation(sideToMove === 'b' ? 'black' : 'white');
+      setLiveFen(replay.fen());
+      setPgn(replay.pgn());
+      setMoves(trimmedRecords);
+      setViewPly(trimmedRecords.length);
+      setSelectedSquare(null);
+      setPendingPromotion(null);
+      setPreviewActive(false);
+      setModeState(targetMode);
+      modeRef.current = targetMode;
+      void evaluateAndRecord(replay.fen(), null, null);
+    },
+    [evaluateAndRecord, viewPly],
+  );
+
   return {
     // Mode & settings
     mode,
@@ -1406,6 +1504,7 @@ export function useChessGame() {
     setBotElo,
     playerColor,
     orientation,
+    setOrientation,
     flipBoard,
     soundEnabled,
     setSoundEnabled,

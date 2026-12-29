@@ -126,6 +126,7 @@ export function BoardSection({
   onResignRoom,
   onOpenDrawer,
   onSendQuestion,
+  customArrows = [],
   theme = 'Knightline Slate',
 }: BoardSectionProps) {
   const captured = useMemo(() => getCapturedPieces(displayFen), [displayFen]);

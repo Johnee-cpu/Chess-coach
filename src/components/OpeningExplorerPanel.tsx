@@ -377,9 +377,9 @@ export function OpeningExplorerPanel({
                 <div key={i} className="h-8 rounded-lg bg-slate-800/70 animate-pulse" />
               ))}
             </div>
-          ) : data && data.moves.length > 0 ? (
+          ) : (data?.moves ?? []).length > 0 ? (
             <div className="space-y-1">
-              {data.moves.map((m) => {
+              {(data?.moves ?? []).map((m) => {
                 const mTotal = m.white + m.draws + m.black;
                 const wPct = mTotal > 0 ? (m.white / mTotal) * 100 : 33.3;
                 const dPct = mTotal > 0 ? (m.draws / mTotal) * 100 : 33.3;

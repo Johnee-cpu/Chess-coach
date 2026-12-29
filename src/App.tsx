@@ -9,6 +9,7 @@ import { BlunderModal } from './components/BlunderModal';
 import { SplashScreen } from './components/SplashScreen';
 import { GameReviewPanel } from './components/GameReviewPanel';
 import { OpeningExplorerPanel } from './components/OpeningExplorerPanel';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { useOpeningExplorer } from './hooks/useOpeningExplorer';
 
 export default function App() {
@@ -190,45 +191,48 @@ export default function App() {
               </div>
             ) : isOpeningsMode ? (
               <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-2 pb-4 lg:px-0 lg:pb-0">
-                <OpeningExplorerPanel
-                  db={openingExplorer.db}
-                  timeRange={openingExplorer.timeRange}
-                  subMode={openingExplorer.subMode}
-                  drillColor={openingExplorer.drillColor}
-                  data={openingExplorer.data}
-                  isLoading={openingExplorer.isLoading}
-                  error={openingExplorer.error}
-                  moves={game.moves}
-                  viewPly={game.viewPly}
-                  outOfBook={openingExplorer.outOfBook}
-                  loadedMasterGame={openingExplorer.loadedMasterGame}
-                  isLoadingGame={openingExplorer.isLoadingGame}
-                  masterGameError={openingExplorer.masterGameError}
-                  isExplaining={game.isChatLoading}
-                  onChangeDb={openingExplorer.setDb}
-                  onChangeTimeRange={openingExplorer.setTimeRange}
-                  onChangeSubMode={openingExplorer.setSubMode}
-                  onChangeDrillColor={openingExplorer.setDrillColor}
-                  onRefresh={openingExplorer.refresh}
-                  onPlayMoveUci={(uci) => game.playUciMove(uci)}
-                  onJumpToPly={game.jumpToPly}
-                  onResetLine={openingExplorer.resetLine}
-                  onRetryOutOfBook={openingExplorer.retryOutOfBook}
-                  onLoadMasterGame={(g) => void openingExplorer.loadMasterGame(g)}
-                  onClearMasterGame={openingExplorer.clearMasterGame}
-                  onPlayVsBotFromHere={game.playVsBotFromCurrentPosition}
-                  onExplainOpeningIdeas={() => {
-                    const eco = openingExplorer.data?.opening?.eco ?? '';
-                    const name = openingExplorer.data?.opening?.name ?? 'this opening';
-                    void game.sendCoachQuestion(
-                      `Explain the main strategic plans, piece placement, and key tactical ideas in ${eco ? `${eco} ` : ''}${name}.`,
-                    );
-                  }}
-                />
+                <ErrorBoundary fallbackTitle="Opening Explorer unavailable">
+                  <OpeningExplorerPanel
+                    db={openingExplorer.db}
+                    timeRange={openingExplorer.timeRange}
+                    subMode={openingExplorer.subMode}
+                    drillColor={openingExplorer.drillColor}
+                    data={openingExplorer.data}
+                    isLoading={openingExplorer.isLoading}
+                    error={openingExplorer.error}
+                    moves={game.moves}
+                    viewPly={game.viewPly}
+                    outOfBook={openingExplorer.outOfBook}
+                    loadedMasterGame={openingExplorer.loadedMasterGame}
+                    isLoadingGame={openingExplorer.isLoadingGame}
+                    masterGameError={openingExplorer.masterGameError}
+                    isExplaining={game.isChatLoading}
+                    onChangeDb={openingExplorer.setDb}
+                    onChangeTimeRange={openingExplorer.setTimeRange}
+                    onChangeSubMode={openingExplorer.setSubMode}
+                    onChangeDrillColor={openingExplorer.setDrillColor}
+                    onRefresh={openingExplorer.refresh}
+                    onPlayMoveUci={(uci) => game.playUciMove(uci)}
+                    onJumpToPly={game.jumpToPly}
+                    onResetLine={openingExplorer.resetLine}
+                    onRetryOutOfBook={openingExplorer.retryOutOfBook}
+                    onLoadMasterGame={(g) => void openingExplorer.loadMasterGame(g)}
+                    onClearMasterGame={openingExplorer.clearMasterGame}
+                    onPlayVsBotFromHere={game.playVsBotFromCurrentPosition}
+                    onExplainOpeningIdeas={() => {
+                      const eco = openingExplorer.data?.opening?.eco ?? '';
+                      const name = openingExplorer.data?.opening?.name ?? 'this opening';
+                      void game.sendCoachQuestion(
+                        `Explain the main strategic plans, piece placement, and key tactical ideas in ${eco ? `${eco} ` : ''}${name}.`,
+                      );
+                    }}
+                  />
+                </ErrorBoundary>
               </div>
             ) : (
               <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] space-y-3 px-2 pb-4 lg:px-0 lg:pb-0">
-                {game.gameOver && (
+                <ErrorBoundary fallbackTitle="Coach Panel unavailable">
+                  {game.gameOver && (
                   <GameReviewPanel
                     moves={game.moves}
                     viewPly={game.viewPly}
@@ -260,6 +264,7 @@ export default function App() {
                     setIsDrawerOpen(false);
                   }}
                 />
+                </ErrorBoundary>
               </div>
             )}
           </div>
