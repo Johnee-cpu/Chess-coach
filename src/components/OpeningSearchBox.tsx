@@ -7,7 +7,7 @@ interface OpeningSearchBoxProps {
   onQueryChange?: (q: string) => void;
 }
 
-export const OpeningSearchBox: React.FC<OpeningSearchBoxProps> = ({ onSelectMoves }) => {
+export const OpeningSearchBox: React.FC<OpeningSearchBoxProps> = ({ onSelectMoves, query: externalQuery, onQueryChange }) => {
   const [internalQuery, setInternalQuery] = useState('');
   const query = externalQuery !== undefined ? externalQuery : internalQuery;
   const setQuery = (val: string) => { setInternalQuery(val); onQueryChange?.(val); };

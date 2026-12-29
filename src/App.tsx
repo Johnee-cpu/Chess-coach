@@ -70,7 +70,7 @@ export default function App() {
 
       <main className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden w-full max-w-none mx-0 lg:px-4 lg:py-2 overflow-hidden phone-landscape-shell">
         {/* Board Section: Always visible and stationary */}
-        <div className="w-full lg:w-[56%] lg:shrink-0 flex flex-col phone-landscape-board">
+        <div className="w-full lg:w-auto lg:shrink-0 flex flex-col phone-landscape-board">
           <BoardSection
             mode={game.mode}
             botElo={game.botElo}
@@ -140,7 +140,7 @@ export default function App() {
         <div
           className={`
             fixed inset-x-0 bottom-0 z-40 transform transition-transform duration-300 ease-in-out bg-slate-900 border-t border-slate-800 rounded-t-3xl
-            lg:relative lg:inset-auto lg:z-0 lg:translate-y-0 lg:flex-1 lg:bg-transparent lg:border-t-0 lg:rounded-none lg:ml-6 lg:h-full
+            lg:relative lg:inset-auto lg:z-0 lg:translate-y-0 lg:flex-1 lg:bg-transparent lg:border-t-0 lg:rounded-none lg:ml-3 lg:h-full
             ${isDrawerOpen && !isLiveOnlineMatch ? 'translate-y-0' : 'translate-y-full lg:translate-y-0'}
             max-h-[85vh] lg:max-h-full flex flex-col phone-landscape-panel
           `}
