@@ -47,7 +47,9 @@ interface OpeningExplorerPanelProps {
   onJumpToPly: (ply: number) => void;
   onResetLine: () => void;
   onRetryOutOfBook: () => void;
+  onDismissOutOfBook?: () => void;
   onLoadMasterGame: (game: OpeningGameRef) => void;
+  onStudyMasterMove?: (prompt: string) => void;
   onClearMasterGame: () => void;
   onPlayVsBotFromHere: (targetMode: 'bot' | 'coach') => void;
   onExplainOpeningIdeas: () => void;
@@ -83,7 +85,9 @@ export function OpeningExplorerPanel({
   onJumpToPly,
   onResetLine,
   onRetryOutOfBook,
+  onDismissOutOfBook,
   onLoadMasterGame,
+  onStudyMasterMove,
   onClearMasterGame,
   onPlayVsBotFromHere,
   onExplainOpeningIdeas,
@@ -273,67 +277,7 @@ export function OpeningExplorerPanel({
 
       {/* Scrollable Body */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain slate-scroll divide-y divide-slate-800/80">
-        {/* Out-of-book Alert (Drill Mode) */}
-        {outOfBook && (
-          <div className="p-3 bg-amber-500/10 border-b border-amber-500/30 flex items-start justify-between gap-2">
-            <div className="min-w-0 space-y-0.5 text-xs">
-              <div className="flex items-center gap-1.5 font-semibold text-amber-300">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                Out of book: {outOfBook.playedSan}
-              </div>
-              <p className="text-[11px] text-amber-100/90">
-                Top theory moves:{' '}
-                <span className="font-mono font-semibold">
-                  {outOfBook.topMoves.length ? outOfBook.topMoves.join(', ') : 'None found'}
-                </span>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onRetryOutOfBook}
-              className="shrink-0 px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-bold hover:bg-amber-400 cursor-pointer"
-            >
-              Retry Move
-            </button>
-          </div>
-        )}
-
-        {/* Clickable Move Breadcrumbs + Reset */}
-        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 text-xs font-mono">
-            <button
-              type="button"
-              onClick={() => onJumpToPly(0)}
-              className={`shrink-0 px-1.5 py-0.5 rounded cursor-pointer ${
-                viewPly === 0 ? 'bg-amber-500/20 text-amber-300 font-bold' : 'text-slate-400 hover:text-slate-100'
-              }`}
-            >
-              Start
-            </button>
-            {moves.map((m) => (
-              <button
-                key={m.ply}
-                type="button"
-                onClick={() => onJumpToPly(m.ply)}
-                className={`shrink-0 px-1.5 py-0.5 rounded cursor-pointer ${
-                  viewPly === m.ply ? 'bg-amber-500/20 text-amber-300 font-bold' : 'text-slate-200 hover:bg-slate-800'
-                }`}
-              >
-                {m.color === 'w' ? `${m.moveNumber}. ` : ''}
-                {m.san}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={onResetLine}
-            className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-700 bg-slate-800/80 text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer"
-          >
-            <RotateCcw className="h-3 w-3" />
-            Reset
-          </button>
-        </div>
-
+        {outOfBook && (<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4" role="dialog" aria-modal="true"><div className="w-full max-w-sm rounded-2xl border border-amber-500/40 bg-slate-900 p-5 shadow-2xl space-y-4"><div className="flex items-start gap-3"><div className="h-10 w-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0"><AlertTriangle className="h-5 w-5 text-amber-400" /></div><div className="space-y-1 min-w-0"><h3 className="text-sm font-bold text-slate-50">{loadedMasterGame ? "Deviated from Database Game" : "Out of Opening Book"}</h3><p className="text-xs text-slate-300 leading-relaxed">Your move <span className="font-mono font-bold text-amber-300">{outOfBook.playedSan}</span> leaves the established {db === "masters" ? "Masters" : "Lichess"} theory line.</p></div></div>{outOfBook.topMoves.length > 0 && (<div className="rounded-xl bg-slate-950/80 border border-slate-800 px-3 py-2 text-xs"><span className="text-slate-400">Main theory continuations: </span><span className="font-mono font-semibold text-emerald-300">{outOfBook.topMoves.join(", ")}</span></div>)}<div className="flex items-center gap-2 pt-1"><button type="button" onClick={onRetryOutOfBook} className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer">Undo &amp; Return to Line</button><button type="button" onClick={() => onDismissOutOfBook?.()} className="py-2 px-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer">Continue</button></div></div></div>)}
         {/* Loaded Master Game Controls */}
         {loadedMasterGame && (
           <div className="px-3.5 py-2.5 bg-slate-950/70 space-y-2">
@@ -370,6 +314,7 @@ export function OpeningExplorerPanel({
                 Next <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
+            <div className="flex items-center gap-1.5 pt-1"><button type="button" disabled={isExplaining || viewPly === 0} onClick={() => { const cur = moves[viewPly - 1]; onStudyMasterMove?.("In the database game " + loadedMasterGame.title + ", explain why " + (cur?.san ?? "the last move") + " (move " + viewPly + ") was played here, its strategic purpose, and what both sides are aiming for."); }} className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-amber-300 text-[11px] font-semibold cursor-pointer disabled:opacity-40"><Sparkles className="h-3 w-3 shrink-0" />Explain Move</button><button type="button" disabled={isExplaining} onClick={() => onStudyMasterMove?.("Summarize the key strategic lessons, opening plan, and decisive turning point of the database game: " + loadedMasterGame.title + ".")} className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold cursor-pointer disabled:opacity-40"><BookOpen className="h-3 w-3 shrink-0" />Key Lessons</button></div>
           </div>
         )}
 

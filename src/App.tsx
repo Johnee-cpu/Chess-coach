@@ -70,7 +70,7 @@ export default function App() {
 
       <main className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden w-full max-w-7xl mx-auto lg:px-6 lg:py-5 overflow-hidden phone-landscape-shell">
         {/* Board Section: Always visible and stationary */}
-        <div className="w-full lg:w-[1.2fr] flex flex-col phone-landscape-board">
+        <div className="w-full lg:w-[54%] lg:shrink-0 flex flex-col phone-landscape-board">
           <BoardSection
             mode={game.mode}
             botElo={game.botElo}
@@ -79,6 +79,7 @@ export default function App() {
             displayFen={game.displayFen}
             turn={game.turn}
             isViewingLatest={game.isViewingLatest}
+            moves={game.moves}
             viewPly={game.viewPly}
             totalPlies={game.moves.length}
             isBotThinking={game.isBotThinking}
@@ -96,6 +97,7 @@ export default function App() {
             previewTotal={game.previewSnapshots.length}
             previewArrow={game.previewArrow}
             openingArrows={explorer.topArrows}
+            isBookMove={explorer.isBookMove}
             previewMoveSan={previewSnap?.san ?? null}
             isCoachLoading={game.isCoachLoading}
             coachInsight={game.coachInsight}
@@ -114,6 +116,8 @@ export default function App() {
               setIsDrawerOpen(true);
             }}
             onJumpToLive={() => game.jumpToPly(game.moves.length)}
+            onJumpToPly={game.jumpToPly}
+            onJumpToPly={game.jumpToPly}
             onStepPreview={game.stepPreview}
             onExitPreview={game.togglePreview}
             onCreateRoom={(color) => void game.createRoom(color)}
@@ -216,6 +220,8 @@ export default function App() {
                   onJumpToPly={game.jumpToPly}
                   onResetLine={explorer.resetLine}
                   onRetryOutOfBook={explorer.retryOutOfBook}
+                  onDismissOutOfBook={explorer.dismissOutOfBook}
+                  onStudyMasterMove={(prompt) => { void game.sendCoachQuestion(prompt); setIsDrawerOpen(true); }}
                   onLoadMasterGame={explorer.loadMasterGame}
                   onClearMasterGame={explorer.clearMasterGame}
                   onPlayVsBotFromHere={(target) => game.playVsBotFromCurrentPosition(target)}

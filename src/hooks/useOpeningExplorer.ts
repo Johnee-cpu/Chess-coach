@@ -138,7 +138,8 @@ export function useOpeningExplorer({
 
     // If user just moved and the resulting position has 0 games in the database, flag out-of-book
     const totalGames = data.white + data.draws + data.black;
-    if (justPlayedNewMove && lastMove && lastMove.color === drillColor && totalGames === 0 && data.moves.length === 0) {
+    const isUserColor = subMode === 'drill' ? lastMove?.color === drillColor : true;
+    if (justPlayedNewMove && lastMove && isUserColor && totalGames === 0 && data.moves.length === 0) {
       setOutOfBook({
         playedSan: lastMove.san,
         topMoves: prevDataMovesRef.current,
@@ -152,7 +153,7 @@ export function useOpeningExplorer({
     }
 
     // Auto-play weighted book move when it is NOT the user's drill color
-    if (turn !== drillColor && data.moves.length > 0 && !outOfBook) {
+    if (subMode === 'drill' && !loadedMasterGame && turn !== drillColor && data.moves.length > 0 && !outOfBook) {
       if (drillTimerRef.current) window.clearTimeout(drillTimerRef.current);
       drillTimerRef.current = window.setTimeout(() => {
         const pick = pickWeightedMove(data.moves);
@@ -273,6 +274,8 @@ export function useOpeningExplorer({
     refresh: handleRefresh,
     resetLine: handleResetLine,
     retryOutOfBook: handleRetryOutOfBook,
+    dismissOutOfBook: () => setOutOfBook(null),
+    isBookMove: Boolean(isActive && moves.length > 0 && !outOfBook && ((data && (data.white + data.draws + data.black > 0 || data.moves.length > 0)) || loadedMasterGame)),
     loadMasterGame: handleLoadMasterGame,
     clearMasterGame: handleClearMasterGame,
   };

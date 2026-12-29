@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { Chessboard } from 'react-chessboard';
 import type { Arrow } from 'react-chessboard';
 import {
+  ChevronFirst,
+  ChevronLast,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -32,6 +34,7 @@ interface BoardSectionProps {
   displayFen: string;
   turn: PlayerColor;
   isViewingLatest: boolean;
+  moves?: MoveRecord[];
   viewPly: number;
   totalPlies: number;
   isBotThinking: boolean;
@@ -49,6 +52,7 @@ interface BoardSectionProps {
   previewTotal: number;
   previewArrow: Arrow | null;
   openingArrows?: Arrow[];
+  isBookMove?: boolean;
   previewMoveSan: string | null;
   isCoachLoading: boolean;
   coachInsight: CoachInsight | null;
@@ -63,6 +67,7 @@ interface BoardSectionProps {
   onUndo: () => void;
   onAskHint: () => void;
   onJumpToLive: () => void;
+  onJumpToPly?: (ply: number) => void;
   onStepPreview: (delta: number) => void;
   onExitPreview: () => void;
   onCreateRoom: (color: PlayerColor) => void;
@@ -89,6 +94,7 @@ export function BoardSection({
   displayFen,
   turn,
   isViewingLatest,
+  moves = [],
   viewPly,
   totalPlies,
   isBotThinking,
@@ -106,6 +112,7 @@ export function BoardSection({
   previewTotal,
   previewArrow,
   openingArrows = [],
+  isBookMove = false,
   previewMoveSan,
   isCoachLoading,
   coachInsight,
@@ -120,6 +127,7 @@ export function BoardSection({
   onUndo,
   onAskHint,
   onJumpToLive,
+  onJumpToPly,
   onStepPreview,
   onExitPreview,
   onCreateRoom,
@@ -198,12 +206,15 @@ export function BoardSection({
       };
     }
 
+if (isBookMove && lastMoveHighlight && !isLiveOnlineMatch) { const p = styles[lastMoveHighlight.to]?.backgroundImage; const u = "url(\"" + "data:image/svg+xml,%3Csvg xmlns=%27http://w3.org viewBox=%270 0 24 24%27%3E%3Ccircle cx=%2712%27 cy=%2712%27 r=%2711%27 fill=%27%23d97706%27 stroke=%27%23fef3c7%27 stroke-width=%271.5%27/%3E%3Cpath d=%27M7 7.5C7 6.7 7.7 6 8.5 6H11.5V17.5H8.5C7.7 17.5 7 18 7 18V7.5ZM17 7.5C17 6.7 16.3 6 15.5 6H12.5V17.5H15.5C16.3 17.5 17 18 17 18V7.5Z%27 fill=%27%23fffbeb%27/%3E%3C/svg%3E" + "\")"; styles[lastMoveHighlight.to] = { ...(styles[lastMoveHighlight.to] ?? {}), backgroundColor: "rgba(217, 119, 6, 0.34)", backgroundImage: p ? u + ", " + p : u, backgroundRepeat: "no-repeat", backgroundPosition: "top 3px right 3px", backgroundSize: "20px 20px" }; }
+    if (previewArrow && !isLiveOnlineMatch) { styles[previewArrow.startSquare] = { ...(styles[previewArrow.startSquare] ?? {}), boxShadow: "inset 0 0 0 3px #f59e0b, 0 0 12px rgba(245, 158, 11, 0.65)", backgroundColor: "rgba(245, 158, 11, 0.42)" }; styles[previewArrow.endSquare] = { ...(styles[previewArrow.endSquare] ?? {}), boxShadow: "inset 0 0 0 3px #38bdf8", backgroundColor: "rgba(56, 189, 248, 0.32)" }; } else if (openingArrows.length > 0 && !isLiveOnlineMatch) { const t = openingArrows[0]; styles[t.startSquare] = { ...(styles[t.startSquare] ?? {}), boxShadow: "inset 0 0 0 2.5px rgba(245, 158, 11, 0.85)", backgroundColor: "rgba(245, 158, 11, 0.25)" }; }
     return styles;
-  }, [lastMoveHighlight, selectedSquare, legalTargets, captureTargets, checkSquare, highlightedKeySquare]);
+  }, [lastMoveHighlight, selectedSquare, legalTargets, captureTargets, checkSquare, highlightedKeySquare, isBookMove, previewArrow, openingArrows, isLiveOnlineMatch]);
 
   const arrows: Arrow[] = useMemo(() => {
     if (isLiveOnlineMatch) return [];
     if (previewArrow) return [previewArrow];
+    if (openingArrows.length > 0) return openingArrows;
     return customArrows;
   }, [previewArrow, customArrows, isLiveOnlineMatch]);
 
@@ -356,6 +367,7 @@ export function BoardSection({
 
       {/* Action and Coach Bars — Scrollable area below board on mobile */}
       <div className="flex-1 min-h-0 overflow-y-auto pb-24 lg:overflow-visible lg:pb-0">
+        <div className="mx-2.5 mb-1 flex items-center gap-1.5 rounded-xl bg-slate-900/90 border border-slate-800 px-2 py-1"><div className="flex items-center gap-0.5 shrink-0"><button type="button" disabled={viewPly <= 0} onClick={() => onJumpToPly?.(0)} title="Start" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronFirst className="h-3.5 w-3.5" /></button><button type="button" disabled={viewPly <= 0} onClick={() => onJumpToPly?.(Math.max(0, viewPly - 1))} title="Back" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronLeft className="h-3.5 w-3.5" /></button><button type="button" disabled={viewPly >= totalPlies} onClick={() => onJumpToPly?.(Math.min(totalPlies, viewPly + 1))} title="Forward" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronRight className="h-3.5 w-3.5" /></button><button type="button" disabled={viewPly >= totalPlies} onClick={() => onJumpToPly?.(totalPlies)} title="Latest" className="h-6 w-6 flex items-center justify-center rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-200 cursor-pointer"><ChevronLast className="h-3.5 w-3.5" /></button></div><div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar text-[11px] font-mono">{moves.length === 0 ? <span className="text-slate-500 px-1">Start position</span> : moves.map((m) => (<button key={m.ply} type="button" onClick={() => onJumpToPly?.(m.ply)} className={"shrink-0 px-1.5 py-0.5 rounded cursor-pointer " + (viewPly === m.ply ? "bg-amber-500/25 text-amber-300 font-bold" : "text-slate-300 hover:bg-slate-800")}>{m.color === "w" ? m.moveNumber + ". " : ""}{m.san}</button>))}</div></div>
         {/* Compact single-row action bar */}
         <div className="flex items-center gap-2 px-2.5 py-1.5 shrink-0 overflow-x-auto no-scrollbar">
           <button
