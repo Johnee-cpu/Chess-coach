@@ -1,4 +1,4 @@
-export type GameMode = 'coach' | 'bot' | 'pass' | 'online';
+export type GameMode = 'coach' | 'bot' | 'pass' | 'online' | 'openings';
 
 export type PlayerColor = 'w' | 'b';
 
@@ -105,3 +105,37 @@ export interface GameOverInfo {
   reason: string;
   winner: PlayerColor | 'draw';
 }
+
+export type OpeningDatabase = 'masters' | 'lichess';
+export type OpeningTimeRange = 'all' | 'recent';
+export type OpeningSubMode = 'explore' | 'drill';
+
+export interface OpeningMoveStat {
+  uci: string;
+  san: string;
+  white: number;
+  draws: number;
+  black: number;
+  averageRating?: number;
+}
+
+export interface OpeningGameRef {
+  id: string;
+  winner: 'white' | 'black' | null;
+  white: { name: string; rating: number };
+  black: { name: string; rating: number };
+  year: number;
+  month?: string;
+}
+
+export interface OpeningExplorerData {
+  white: number;
+  draws: number;
+  black: number;
+  moves: OpeningMoveStat[];
+  recentGames?: OpeningGameRef[];
+  topGames?: OpeningGameRef[];
+  opening?: { eco: string; name: string } | null;
+  source?: 'live' | 'cache' | 'offline';
+}
+

@@ -1,4 +1,4 @@
-import { Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, Volume2, VolumeX } from 'lucide-react';
 import type { GameMode } from '../types/chess';
 import { getEloLabel } from '../utils/chessHelpers';
 
@@ -11,11 +11,12 @@ interface TopBarProps {
   onToggleSound: () => void;
 }
 
-const MODES: Array<{ id: GameMode; label: string; shortLabel: string }> = [
-  { id: 'coach', label: 'Coach Mode (vs Bot)', shortLabel: 'Coach Mode' },
-  { id: 'bot', label: 'Bot Match', shortLabel: 'Bot Match' },
-  { id: 'pass', label: 'Pass & Play', shortLabel: 'Pass & Play' },
-  { id: 'online', label: 'Online Room', shortLabel: 'Online Room' },
+const MODES: Array<{ id: GameMode; label: string; shortLabel: string; hasIcon?: boolean }> = [
+  { id: 'coach', label: 'Coach Mode (vs Bot)', shortLabel: 'Coach' },
+  { id: 'bot', label: 'Bot Match', shortLabel: 'Bot' },
+  { id: 'pass', label: 'Pass & Play', shortLabel: 'Pass' },
+  { id: 'online', label: 'Online Room', shortLabel: 'Online' },
+  { id: 'openings', label: 'Openings', shortLabel: 'Openings', hasIcon: true },
 ];
 
 export function TopBar({
@@ -57,12 +58,13 @@ export function TopBar({
                   key={item.id}
                   type="button"
                   onClick={() => onModeChange(item.id)}
-                  className={`px-3.5 py-1.5 text-sm font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                     active
                       ? 'bg-slate-800 text-amber-300 shadow-sm'
                       : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
                   }`}
                 >
+                  {item.hasIcon && <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                   {item.label}
                 </button>
               );
@@ -84,7 +86,7 @@ export function TopBar({
         {/* Mobile / Tablet Mode Selector */}
         <nav
           aria-label="Game mode mobile"
-          className="flex lg:hidden items-center gap-1 overflow-x-auto pb-1.5 slate-scroll"
+          className="flex lg:hidden items-center gap-1 overflow-x-auto pb-1.5 no-scrollbar"
         >
           {MODES.map((item) => {
             const active = mode === item.id;
@@ -93,12 +95,13 @@ export function TopBar({
                 key={item.id}
                 type="button"
                 onClick={() => onModeChange(item.id)}
-                className={`min-h-[34px] px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 border transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                className={`inline-flex items-center gap-1 min-h-[34px] px-2 py-1 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 border transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                   active
                     ? 'bg-slate-800 border-amber-500/40 text-amber-300'
                     : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-100'
                 }`}
               >
+                {item.hasIcon && <BookOpen className="h-3 w-3 shrink-0" aria-hidden="true" />}
                 {item.shortLabel}
               </button>
             );

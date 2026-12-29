@@ -1456,6 +1456,9 @@ export function useChessGame() {
     newGame,
     undoMove,
     jumpToPly,
+    playUciMove,
+    loadPgnPosition,
+    playVsBotFromCurrentPosition,
 
     // AI Coach
     coachInsight,

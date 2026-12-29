@@ -8,6 +8,8 @@ import { PromotionModal } from './components/PromotionModal';
 import { BlunderModal } from './components/BlunderModal';
 import { SplashScreen } from './components/SplashScreen';
 import { GameReviewPanel } from './components/GameReviewPanel';
+import { OpeningExplorerPanel } from './components/OpeningExplorerPanel';
+import { useOpeningExplorer } from './hooks/useOpeningExplorer';
 
 export default function App() {
   const game = useChessGame();
@@ -22,6 +24,19 @@ export default function App() {
   };
 
   const isLiveOnlineMatch = game.mode === 'online' && !game.gameOver;
+  const isOpeningsMode = game.mode === 'openings';
+  const openingExplorer = useOpeningExplorer({
+    mode: game.mode,
+    viewedFen: game.viewedFen,
+    turn: game.turn,
+    moves: game.moves,
+    viewPly: game.viewPly,
+    onPlayUciMove: game.playUciMove,
+    onUndoSingleMove: game.undoMove,
+    onResetBoard: () => game.newGame(),
+    onLoadPgn: game.loadPgnPosition,
+    onSetOrientation: game.setOrientation,
+  });
   useEffect(() => { if (game.gameOver) setIsDrawerOpen(true); }, [game.gameOver]);
 
   // Auto-peek coach drawer on blunder or mistake (never during live online matches)
@@ -172,6 +187,44 @@ export default function App() {
                     </div>
                   )}
                 </div>
+              </div>
+            ) : isOpeningsMode ? (
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-2 pb-4 lg:px-0 lg:pb-0">
+                <OpeningExplorerPanel
+                  db={openingExplorer.db}
+                  timeRange={openingExplorer.timeRange}
+                  subMode={openingExplorer.subMode}
+                  drillColor={openingExplorer.drillColor}
+                  data={openingExplorer.data}
+                  isLoading={openingExplorer.isLoading}
+                  error={openingExplorer.error}
+                  moves={game.moves}
+                  viewPly={game.viewPly}
+                  outOfBook={openingExplorer.outOfBook}
+                  loadedMasterGame={openingExplorer.loadedMasterGame}
+                  isLoadingGame={openingExplorer.isLoadingGame}
+                  masterGameError={openingExplorer.masterGameError}
+                  isExplaining={game.isChatLoading}
+                  onChangeDb={openingExplorer.setDb}
+                  onChangeTimeRange={openingExplorer.setTimeRange}
+                  onChangeSubMode={openingExplorer.setSubMode}
+                  onChangeDrillColor={openingExplorer.setDrillColor}
+                  onRefresh={openingExplorer.refresh}
+                  onPlayMoveUci={(uci) => game.playUciMove(uci)}
+                  onJumpToPly={game.jumpToPly}
+                  onResetLine={openingExplorer.resetLine}
+                  onRetryOutOfBook={openingExplorer.retryOutOfBook}
+                  onLoadMasterGame={(g) => void openingExplorer.loadMasterGame(g)}
+                  onClearMasterGame={openingExplorer.clearMasterGame}
+                  onPlayVsBotFromHere={game.playVsBotFromCurrentPosition}
+                  onExplainOpeningIdeas={() => {
+                    const eco = openingExplorer.data?.opening?.eco ?? '';
+                    const name = openingExplorer.data?.opening?.name ?? 'this opening';
+                    void game.sendCoachQuestion(
+                      `Explain the main strategic plans, piece placement, and key tactical ideas in ${eco ? `${eco} ` : ''}${name}.`,
+                    );
+                  }}
+                />
               </div>
             ) : (
               <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] space-y-3 px-2 pb-4 lg:px-0 lg:pb-0">

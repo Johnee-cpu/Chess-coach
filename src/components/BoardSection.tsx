@@ -70,6 +70,7 @@ interface BoardSectionProps {
   onResignRoom: () => void;
   onOpenDrawer: () => void;
   onSendQuestion: (q: string) => void;
+  customArrows?: Arrow[];
   theme?: string;
 }
 
@@ -197,7 +198,11 @@ export function BoardSection({
     return styles;
   }, [lastMoveHighlight, selectedSquare, legalTargets, captureTargets, checkSquare, highlightedKeySquare]);
 
-  const arrows: Arrow[] = useMemo(() => (previewArrow && !isLiveOnlineMatch ? [previewArrow] : []), [previewArrow, isLiveOnlineMatch]);
+  const arrows: Arrow[] = useMemo(() => {
+    if (isLiveOnlineMatch) return [];
+    if (previewArrow) return [previewArrow];
+    return customArrows;
+  }, [previewArrow, customArrows, isLiveOnlineMatch]);
 
   const renderPlayerStrip = (color: PlayerColor) => {
     const isActiveTurn = isViewingLatest && !previewActive && !gameOver && turn === color;
