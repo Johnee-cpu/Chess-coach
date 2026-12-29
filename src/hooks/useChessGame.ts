@@ -248,6 +248,9 @@ export function useChessGame() {
 
   // Online Room state
   const [roomState, setRoomState] = useState<OnlineRoomState>(INITIAL_ROOM_STATE);
+  const [localResignedBy, setLocalResignedBy] = useState<PlayerColor | null>(null);
+  const [hintArrow, setHintArrow] = useState<{ startSquare: string; endSquare: string; color: string } | null>(null);
+  const reviewedPassKeyRef = useRef<string | null>(null);
 
   // Keep latest values in refs for async callbacks
   const modeRef = useRef(mode);
@@ -260,6 +263,8 @@ export function useChessGame() {
   soundRef.current = soundEnabled;
   const movesRef = useRef(moves);
   movesRef.current = moves;
+  const viewPlyRef = useRef(viewPly);
+  viewPlyRef.current = viewPly;
   const currentEvalRef = useRef(currentEval);
   currentEvalRef.current = currentEval;
   const roomStateRef = useRef(roomState);
@@ -355,10 +360,11 @@ export function useChessGame() {
     }
   }, [liveFen]);
 
+  const effectiveResignedBy = mode === 'online' ? roomState.resignedBy : localResignedBy;
   const gameOver = useMemo(
-    () => getGameOverInfo(gameRef.current, roomState.resignedBy),
+    () => getGameOverInfo(gameRef.current, effectiveResignedBy),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [liveFen, roomState.resignedBy],
+    [liveFen, effectiveResignedBy],
   );
 
   const checkSquare = useMemo(() => {
@@ -393,11 +399,13 @@ export function useChessGame() {
   }, [previewActive, previewSnapshots, previewStep, activeMoveRecord]);
 
   const previewArrow = useMemo(() => {
-    if (!previewActive || previewSnapshots.length === 0) return null;
-    const idx = Math.max(0, Math.min(previewStep, previewSnapshots.length - 1));
-    const snap = previewSnapshots[idx];
-    return { startSquare: snap.from, endSquare: snap.to, color: 'rgba(245, 158, 11, 0.85)' };
-  }, [previewActive, previewSnapshots, previewStep]);
+    if (previewActive && previewSnapshots.length > 0) {
+      const idx = Math.max(0, Math.min(previewStep, previewSnapshots.length - 1));
+      const snap = previewSnapshots[idx];
+      return { startSquare: snap.from, endSquare: snap.to, color: 'rgba(245, 158, 11, 0.85)' };
+    }
+    return hintArrow;
+  }, [previewActive, previewSnapshots, previewStep, hintArrow]);
 
   const pulseKeySquare = useCallback((sq: string) => {
     if (!/^[a-h][1-8]$/i.test(sq)) return;
@@ -681,7 +689,7 @@ export function useChessGame() {
   // Execute a player move (either local or forwarded to Online Room WebSocket)
   const commitMove = useCallback(
     (from: string, to: string, promotion?: PieceSymbol): boolean => {
-      if (!isViewingLatest || previewActive || gameOver) return false;
+      if (viewPlyRef.current !== movesRef.current.length || previewActive || gameOver) return false;
 
       const game = gameRef.current;
       const activeMode = modeRef.current;
@@ -714,6 +722,7 @@ export function useChessGame() {
         if (!currentRoom) return false;
         setSelectedSquare(null);
         setPendingPromotion(null);
+        setHintArrow(null);
         void submitOnlineMove(currentRoom, from, to, promotion, clientIdRef.current)
           .then((updatedRoom) => {
             onlineRoomRef.current = updatedRoom;
@@ -752,6 +761,8 @@ export function useChessGame() {
         classification: null,
       };
 
+      movesRef.current = [...movesRef.current, rec];
+      viewPlyRef.current = ply;
       setLiveFen(fenAfter);
       setPgn(game.pgn());
       setMoves((prev) => [...prev, rec]);
@@ -760,6 +771,7 @@ export function useChessGame() {
       setPendingPromotion(null);
       setPreviewActive(false);
       setPreviewStep(0);
+      setHintArrow(null);
 
       if (game.isGameOver()) playChessSound('end', soundRef.current);
       else if (game.inCheck()) playChessSound('check', soundRef.current);
@@ -973,21 +985,20 @@ export function useChessGame() {
         setCoachError(null);
         void ensureStockfish()
           .then(async (sf) => {
-            const analysis = await sf.analyzePosition(replay.fen(), 14);
+            const analysis = await sf.analyzePosition(replay.fen(), { depth: 14 });
             const line = analysisToEngineLine(analysis);
             setCurrentEval(line);
             const lastMove = newRecords[newRecords.length - 1];
             const payload: CoachAnalyzeRequest = {
               fen: replay.fen(),
               lastMoveSan: lastMove?.san ?? 'End',
-              playerColor: assignedColor === 'b' ? 'b' : 'w',
+              playedBy: assignedColor === 'b' ? 'b' : 'w',
               evalBefore: line.score.display,
               evalAfter: line.score.display,
               classification: lastMove?.classification ?? 'good',
               bestMoveSan: line.bestMoveSan,
-              pvSan: line.pvSan,
+              pv: line.pvSan,
               pgn: replay.pgn(),
-              mode: 'review',
             };
             lastCoachPayloadRef.current = payload;
             const insight = await requestCoachFeedback(payload);
@@ -1072,14 +1083,6 @@ export function useChessGame() {
     setRoomState(INITIAL_ROOM_STATE);
   }, []);
 
-  const resignGame = useCallback(() => {
-    if (mode === 'online') { resignRoom(); return; }
-    if (gameOver || moves.length === 0) return;
-    const loser = mode === 'pass' ? (turn === 'w' ? 'White' : 'Black') : 'You';
-    const winner = mode === 'pass' ? (turn === 'w' ? 'Black' : 'White') : 'Bot';
-    setGameOver({ reason: 'resignation', winner: turn === 'w' ? 'b' : 'w', message: `${loser} resigned · ${winner} wins` });
-  }, [mode, gameOver, moves.length, turn]);
-
   const resignRoom = useCallback(() => {
     const currentRoom = onlineRoomRef.current;
     const color = roomStateRef.current.assignedColor;
@@ -1094,8 +1097,72 @@ export function useChessGame() {
       });
   }, [syncFromSupabaseRoom]);
 
+  const resignGame = useCallback(() => {
+    if (modeRef.current === 'online') {
+      resignRoom();
+      return;
+    }
+    if (gameOver || movesRef.current.length === 0) return;
+    if (botTimerRef.current) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+    setIsBotThinking(false);
+    setHintArrow(null);
+    const resigner: PlayerColor =
+      modeRef.current === 'pass' ? gameRef.current.turn() : playerColorRef.current;
+    setLocalResignedBy(resigner);
+    playChessSound('end', soundRef.current);
+  }, [gameOver, resignRoom]);
+
+  // Automatically unlock Stockfish + AI Coach summary when a Pass & Play match finishes
+  useEffect(() => {
+    if (mode !== 'pass' || !gameOver || moves.length === 0) return;
+    const key = `${moves.length}:${gameOver.title}:${gameOver.reason}`;
+    if (reviewedPassKeyRef.current === key) return;
+    reviewedPassKeyRef.current = key;
+
+    const finalFen = gameRef.current.fen();
+    const finalPgn = gameRef.current.pgn();
+    const lastMove = moves[moves.length - 1];
+    setIsCoachLoading(true);
+    setCoachError(null);
+    void ensureStockfish()
+      .then(async (sf) => {
+        const analysis = await sf.analyzePosition(finalFen, { depth: 12, movetimeMs: 450 });
+        const line = analysisToEngineLine(analysis);
+        setCurrentEval(line);
+        const payload: CoachAnalyzeRequest = {
+          fen: finalFen,
+          pgn: finalPgn,
+          lastMoveSan: lastMove?.san ?? 'End',
+          playedBy: lastMove?.color ?? 'w',
+          evalBefore: lastMove?.evalDisplay ?? line.score.display,
+          evalAfter: line.score.display,
+          classification: lastMove?.classification ?? 'good',
+          bestMoveSan: line.bestMoveSan,
+          pv: line.pvSan,
+          userQuestion: `Game finished (${gameOver.title} — ${gameOver.reason}). Summarize the key moments and turning point concisely.`,
+        };
+        lastCoachPayloadRef.current = payload;
+        const insight = await requestCoachFeedback(payload);
+        setCoachInsight(insight);
+      })
+      .catch((err) => {
+        setCoachError(
+          err instanceof Error ? err.message : 'Could not load post-game AI coach review.',
+        );
+      })
+      .finally(() => {
+        setIsCoachLoading(false);
+      });
+  }, [mode, gameOver, moves, ensureStockfish]);
+
   const newGame = useCallback(
     (swapColor?: PlayerColor) => {
+      reviewedPassKeyRef.current = null;
+      setLocalResignedBy(null);
+      setHintArrow(null);
       if (modeRef.current === 'online' && onlineRoomRef.current) {
         reviewedRoomIdRef.current = null;
         void resetOnlineRoom(onlineRoomRef.current)
@@ -1125,6 +1192,8 @@ export function useChessGame() {
       }
 
       gameRef.current = new Chess();
+      movesRef.current = [];
+      viewPlyRef.current = 0;
       setLiveFen(INITIAL_FEN);
       setPgn('');
       setMoves([]);
@@ -1153,7 +1222,7 @@ export function useChessGame() {
         window.setTimeout(() => triggerBotMoveIfNeeded(), 120);
       }
     },
-    [triggerBotMoveIfNeeded],
+    [triggerBotMoveIfNeeded, syncFromSupabaseRoom],
   );
 
   const setMode = useCallback(
@@ -1166,6 +1235,8 @@ export function useChessGame() {
       modeRef.current = nextMode;
       setPreviewActive(false);
       setSelectedSquare(null);
+      setLocalResignedBy(null);
+      setHintArrow(null);
       if (nextMode !== 'online') {
         newGame();
       } else {
@@ -1182,7 +1253,11 @@ export function useChessGame() {
       botTimerRef.current = null;
     }
     setIsBotThinking(false);
+    setLocalResignedBy(null);
+    setHintArrow(null);
     gameRef.current = new Chess();
+    movesRef.current = [];
+    viewPlyRef.current = 0;
     setLiveFen(INITIAL_FEN);
     setPgn('');
     setMoves([]);
@@ -1203,6 +1278,8 @@ export function useChessGame() {
       botTimerRef.current = null;
     }
     setIsBotThinking(false);
+    setLocalResignedBy(null);
+    setHintArrow(null);
 
     const game = gameRef.current;
     // In Coach / Bot mode, undo the bot reply + player move when possible
@@ -1219,6 +1296,8 @@ export function useChessGame() {
 
     const updatedMoves = movesRef.current.slice(0, Math.max(0, movesRef.current.length - undoCount));
     const fen = game.fen();
+    movesRef.current = updatedMoves;
+    viewPlyRef.current = updatedMoves.length;
     setLiveFen(fen);
     setPgn(game.pgn());
     setMoves(updatedMoves);
@@ -1259,6 +1338,8 @@ export function useChessGame() {
 
     const updatedMoves = movesRef.current.slice(0, Math.max(0, movesRef.current.length - undoCount));
     const fen = game.fen();
+    movesRef.current = updatedMoves;
+    viewPlyRef.current = updatedMoves.length;
     setLiveFen(fen);
     setPgn(game.pgn());
     setMoves(updatedMoves);
@@ -1269,6 +1350,7 @@ export function useChessGame() {
     setPreviewStep(0);
     setCoachInsight(null);
     setHighlightedKeySquare(null);
+    setHintArrow(null);
 
     void evaluateAndRecord(fen, null, null);
   }, [evaluateAndRecord]);
@@ -1291,11 +1373,13 @@ export function useChessGame() {
 
   const jumpToPly = useCallback((ply: number) => {
     const clamped = Math.max(0, Math.min(ply, movesRef.current.length));
+    viewPlyRef.current = clamped;
     setViewPly(clamped);
     setSelectedSquare(null);
     setPendingPromotion(null);
     setPreviewActive(false);
     setPreviewStep(0);
+    setHintArrow(null);
   }, []);
 
   const togglePreview = useCallback(() => {
@@ -1322,7 +1406,10 @@ export function useChessGame() {
     setCurrentEval(evalLine);
 
     if (evalLine.bestMoveUci && evalLine.bestMoveUci.length >= 4) {
-      pulseKeySquare(evalLine.bestMoveUci.slice(2, 4));
+      const startSquare = evalLine.bestMoveUci.slice(0, 2);
+      const endSquare = evalLine.bestMoveUci.slice(2, 4);
+      setHintArrow({ startSquare, endSquare, color: 'rgba(245, 158, 11, 0.9)' });
+      pulseKeySquare(endSquare);
     }
 
     await callCoachAnalyze(
@@ -1456,6 +1543,10 @@ export function useChessGame() {
       });
     }
     gameRef.current = replay;
+    movesRef.current = records;
+    viewPlyRef.current = 0;
+    setLocalResignedBy(null);
+    setHintArrow(null);
     setLiveFen(replay.fen());
     setPgn(replay.pgn());
     setMoves(records);
@@ -1486,7 +1577,11 @@ export function useChessGame() {
         });
       }
       gameRef.current = replay;
+      movesRef.current = trimmedRecords;
+      viewPlyRef.current = trimmedRecords.length;
       const sideToMove = replay.turn();
+      setLocalResignedBy(null);
+      setHintArrow(null);
       setPlayerColor(sideToMove);
       playerColorRef.current = sideToMove;
       setOrientation(sideToMove === 'b' ? 'black' : 'white');

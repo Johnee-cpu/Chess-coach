@@ -31,7 +31,7 @@ export function TopBar({
 
   return (
     <header className="w-full border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">
-      <div className="mx-auto max-w-7xl px-3 sm:px-5">
+      <div className="w-full max-w-none px-3 sm:px-5">
         {/* Main Header Row */}
         <div className="flex h-12 lg:h-14 items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">

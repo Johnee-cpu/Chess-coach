@@ -35,7 +35,9 @@ export function GameReviewPanel({ moves, viewPly, onJumpToPly, onAskCoachAboutMo
       const cls: MoveClassification = m.classification ?? 'good';
       counts[c][cls] = (counts[c][cls] ?? 0) + 1;
       const prev = pts[pts.length - 1];
-      const curr = winPct(m.evalAfter?.cp, m.evalAfter?.mate);
+      const mateMatch = m.evalDisplay?.match(/^(-?)M(\d+)$/i);
+      const mate = mateMatch ? (mateMatch[1] === '-' ? -Number(mateMatch[2]) : Number(mateMatch[2])) : undefined;
+      const curr = winPct(m.evalAfterCp ?? undefined, mate);
       pts.push(curr);
       const loss = (c === 'w' ? prev : 100 - prev) - (c === 'w' ? curr : 100 - curr);
       (c === 'w' ? wAcc : bAcc).push(accFromLoss(loss));

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
 import type { Arrow } from 'react-chessboard';
 import {
   clearOpeningCacheForFen,
@@ -22,6 +23,20 @@ const ARROW_COLORS = [
   'rgba(56, 189, 248, 0.56)', // #2 (sky)
   'rgba(148, 163, 184, 0.42)', // #3 (slate)
 ];
+
+const AUTO_MOVE_DELAY_MS = 650;
+
+export interface TargetOpeningLine {
+  eco?: string;
+  name: string;
+  moves: string[];
+}
+
+export interface OutOfBookAlert {
+  reason: 'target' | 'book' | 'master';
+  playedSan: string;
+  topMoves: string[];
+}
 
 interface UseOpeningExplorerOptions {
   mode: GameMode;
@@ -52,18 +67,19 @@ export function useOpeningExplorer({
   const [timeRange, setTimeRange] = useState<OpeningTimeRange>('all');
   const [subMode, setSubMode] = useState<OpeningSubMode>('explore');
   const [drillColor, setDrillColor] = useState<PlayerColor>('w');
-  const [targetLine, setTargetLine] = useState<{ name: string; moves: string[] } | null>(null);
+  const [targetLine, setTargetLine] = useState<TargetOpeningLine | null>(null);
 
   const [data, setData] = useState<OpeningExplorerData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [outOfBook, setOutOfBook] = useState<{ playedSan: string; topMoves: string[] } | null>(null);
+  const [outOfBook, setOutOfBook] = useState<OutOfBookAlert | null>(null);
 
   const [loadedMasterGame, setLoadedMasterGame] = useState<{
     id: string;
     title: string;
     pgn: string;
   } | null>(null);
+  const [masterGameMoves, setMasterGameMoves] = useState<string[]>([]);
   const [isLoadingGame, setIsLoadingGame] = useState(false);
   const [masterGameError, setMasterGameError] = useState<string | null>(null);
 
@@ -71,10 +87,29 @@ export function useOpeningExplorer({
   const forceRefreshRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const drillTimerRef = useRef<number | null>(null);
+  const autoPlayTimersRef = useRef<number[]>([]);
+  const isAutoPlayingRef = useRef(false);
   const prevMoveCountRef = useRef(0);
   const prevDataMovesRef = useRef<string[]>([]);
+  const onPlayUciMoveRef = useRef(onPlayUciMove);
+  onPlayUciMoveRef.current = onPlayUciMove;
 
   const isActive = mode === 'openings';
+
+  const clearAutoPlayTimers = useCallback(() => {
+    for (const id of autoPlayTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    autoPlayTimersRef.current = [];
+    isAutoPlayingRef.current = false;
+  }, []);
+
+  const clearDrillTimer = useCallback(() => {
+    if (drillTimerRef.current !== null) {
+      window.clearTimeout(drillTimerRef.current);
+      drillTimerRef.current = null;
+    }
+  }, []);
 
   // Fetch opening data with 250ms debounce & AbortController
   useEffect(() => {
@@ -96,7 +131,6 @@ export function useOpeningExplorer({
       })
         .then((res) => {
           setData(res);
-          // Store top SAN moves for out-of-book checking on the next move
           if (res.moves.length > 0) {
             prevDataMovesRef.current = res.moves.slice(0, 4).map((m) => m.san);
           }
@@ -117,15 +151,21 @@ export function useOpeningExplorer({
     };
   }, [isActive, viewedFen, db, timeRange, refreshNonce]);
 
-  // Cleanup on unmount
+  // Cleanup on unmount or leaving Opening Explorer
   useEffect(() => {
+    if (!isActive) {
+      clearAutoPlayTimers();
+      clearDrillTimer();
+      setOutOfBook(null);
+    }
     return () => {
       if (abortRef.current) abortRef.current.abort();
-      if (drillTimerRef.current) window.clearTimeout(drillTimerRef.current);
+      clearAutoPlayTimers();
+      clearDrillTimer();
     };
-  }, []);
+  }, [isActive, clearAutoPlayTimers, clearDrillTimer]);
 
-  // Out-of-book detection & automatic opponent book reply in Drill mode
+  // Out-of-book / target-line / master-game deviation detection & strict opponent auto-play
   useEffect(() => {
     if (!isActive) return;
     if (viewPly !== moves.length) return;
@@ -134,70 +174,201 @@ export function useOpeningExplorer({
     const justPlayedNewMove = moves.length > prevMoveCountRef.current;
     prevMoveCountRef.current = moves.length;
 
-    // Wait for data matching current position before auto-replying
+    // Never warn while programmatically loading an opening line
+    if (isAutoPlayingRef.current) return;
+
+    // 1. Check deviation from a loaded Master/Lichess database game
+    if (loadedMasterGame && masterGameMoves.length > 0 && justPlayedNewMove && lastMove) {
+      const expectedMasterSan = masterGameMoves[moves.length - 1];
+      if (expectedMasterSan && lastMove.san !== expectedMasterSan) {
+        setOutOfBook({
+          reason: 'master',
+          playedSan: lastMove.san,
+          topMoves: [expectedMasterSan],
+        });
+        return;
+      }
+    }
+
+    // 2. Check deviation from the locked target opening line during training
+    if (subMode === 'drill' && targetLine && justPlayedNewMove && lastMove) {
+      const expectedSan =
+        moves.length <= targetLine.moves.length ? targetLine.moves[moves.length - 1] : null;
+      const isUserMove = lastMove.color === drillColor;
+      if (isUserMove && expectedSan && lastMove.san !== expectedSan) {
+        setOutOfBook({
+          reason: 'target',
+          playedSan: lastMove.san,
+          topMoves: [expectedSan],
+        });
+        return;
+      }
+    }
+
+    // 3. Auto-play exact opponent move from targetLine immediately (even offline / without API response)
+    if (
+      subMode === 'drill' &&
+      !loadedMasterGame &&
+      targetLine &&
+      turn !== drillColor &&
+      !outOfBook &&
+      moves.length < targetLine.moves.length
+    ) {
+      clearDrillTimer();
+      drillTimerRef.current = window.setTimeout(() => {
+        const forcedSan = targetLine.moves[moves.length];
+        if (!forcedSan) return;
+        const apiMatch = data?.moves.find((m) => m.san === forcedSan);
+        let uci = apiMatch?.uci ?? null;
+        if (!uci) {
+          try {
+            const sim = new Chess(viewedFen);
+            const mv = sim.move(forcedSan);
+            if (mv) uci = mv.from + mv.to + (mv.promotion ?? '');
+          } catch {
+            uci = null;
+          }
+        }
+        if (uci) onPlayUciMoveRef.current(uci);
+      }, AUTO_MOVE_DELAY_MS);
+      return;
+    }
+
+    // Wait for API data matching current position before general book checking / random fallback
     if (isLoading || !data) return;
 
-    // If user just moved and the resulting position has 0 games in the database, flag out-of-book
     const totalGames = data.white + data.draws + data.black;
+    const isPastTarget = Boolean(targetLine && moves.length > targetLine.moves.length);
     const isUserColor = subMode === 'drill' ? lastMove?.color === drillColor : true;
-    const expectedSan = targetLine && moves.length <= targetLine.moves.length ? targetLine.moves[moves.length - 1] : null;
-    const missedTarget = Boolean(subMode === "drill" && expectedSan && lastMove && lastMove.san !== expectedSan);
-    const inTopMoves = prevDataMovesRef.current.length === 0 || prevDataMovesRef.current.includes(lastMove?.san ?? "");
-    const leftTheory = missedTarget || (totalGames === 0 && data.moves.length === 0) || (subMode === "drill" && !targetLine && !inTopMoves && totalGames < 5);
-    if (justPlayedNewMove && lastMove && isUserColor && leftTheory) { setOutOfBook({ playedSan: lastMove.san, topMoves: expectedSan ? [expectedSan] : prevDataMovesRef.current }); return; }
-    if (false) {
+
+    // 4. General out-of-book check (leaving Masters/Lichess opening book)
+    if (
+      justPlayedNewMove &&
+      lastMove &&
+      isUserColor &&
+      !loadedMasterGame &&
+      totalGames === 0 &&
+      data.moves.length === 0 &&
+      (!targetLine || isPastTarget)
+    ) {
       setOutOfBook({
+        reason: 'book',
         playedSan: lastMove.san,
         topMoves: prevDataMovesRef.current,
       });
       return;
     }
 
-    // Clear out-of-book if back in book
-    if (outOfBook && totalGames > 0) {
-      setOutOfBook(null);
-    }
-
-    // Auto-play weighted book move when it is NOT the user's drill color
-    if (subMode === 'drill' && !loadedMasterGame && turn !== drillColor && data.moves.length > 0 && !outOfBook) {
-      if (drillTimerRef.current) window.clearTimeout(drillTimerRef.current);
+    // 5. Only play a weighted book move if NO specific targetLine was chosen
+    if (
+      subMode === 'drill' &&
+      !loadedMasterGame &&
+      !targetLine &&
+      turn !== drillColor &&
+      data.moves.length > 0 &&
+      !outOfBook
+    ) {
+      clearDrillTimer();
       drillTimerRef.current = window.setTimeout(() => {
-        const forcedSan = targetLine && moves.length < targetLine.moves.length ? targetLine.moves[moves.length] : null;
-        const forcedMove = forcedSan ? data.moves.find((m) => m.san === forcedSan) : null;
-        if (forcedMove) { onPlayUciMove(forcedMove.uci); } else if (!targetLine || moves.length >= targetLine.moves.length) { const pick = pickWeightedMove(data.moves); if (pick) onPlayUciMove(pick.uci); }
-      }, 650);
+        const pick = pickWeightedMove(data.moves);
+        if (pick) onPlayUciMoveRef.current(pick.uci);
+      }, AUTO_MOVE_DELAY_MS);
     }
-  }, [isActive, subMode, loadedMasterGame, viewPly, moves, turn, drillColor, data, isLoading, outOfBook, onPlayUciMove]);
+  }, [
+    isActive,
+    subMode,
+    loadedMasterGame,
+    masterGameMoves,
+    targetLine,
+    viewPly,
+    viewedFen,
+    moves,
+    turn,
+    drillColor,
+    data,
+    isLoading,
+    outOfBook,
+    clearDrillTimer,
+  ]);
+
+  const selectOpeningLine = useCallback(
+    (opening: TargetOpeningLine) => {
+      clearAutoPlayTimers();
+      clearDrillTimer();
+      setOutOfBook(null);
+      setLoadedMasterGame(null);
+      setMasterGameMoves([]);
+      setSubMode('explore');
+      setTargetLine(opening);
+      prevMoveCountRef.current = 0;
+      onResetBoard();
+
+      const sim = new Chess();
+      const uciQueue: string[] = [];
+      for (const san of opening.moves) {
+        try {
+          const m = sim.move(san);
+          if (!m) break;
+          uciQueue.push(m.from + m.to + (m.promotion ?? ''));
+        } catch {
+          break;
+        }
+      }
+
+      if (uciQueue.length === 0) return;
+      isAutoPlayingRef.current = true;
+
+      uciQueue.forEach((uci, idx) => {
+        const timerId = window.setTimeout(() => {
+          onPlayUciMoveRef.current(uci);
+          if (idx === uciQueue.length - 1) {
+            // Release autoplay guard slightly after React commits the last move
+            const releaseId = window.setTimeout(() => {
+              isAutoPlayingRef.current = false;
+            }, 80);
+            autoPlayTimersRef.current.push(releaseId);
+          }
+        }, idx * AUTO_MOVE_DELAY_MS);
+        autoPlayTimersRef.current.push(timerId);
+      });
+    },
+    [clearAutoPlayTimers, clearDrillTimer, onResetBoard],
+  );
 
   const handleChangeSubMode = useCallback(
     (next: OpeningSubMode) => {
-      setSubMode(next);
+      clearAutoPlayTimers();
+      clearDrillTimer();
       setOutOfBook(null);
+      setSubMode(next);
+
       if (next === 'drill') {
+        // Lock the selected opening line (do NOT wipe targetLine!)
         setLoadedMasterGame(null);
-    setTargetLine(null);
+        setMasterGameMoves([]);
+        onSetOrientation(drillColor === 'b' ? 'black' : 'white');
         onResetBoard();
         prevMoveCountRef.current = 0;
-        onSetOrientation(drillColor === 'b' ? 'black' : 'white');
-        if (drillColor === 'b' && moves.length === 0) {
-          // Will trigger auto-reply after 400ms via effect
-          prevMoveCountRef.current = 0;
-        }
       }
     },
-    [drillColor, moves.length, onSetOrientation],
+    [clearAutoPlayTimers, clearDrillTimer, drillColor, onResetBoard, onSetOrientation],
   );
 
   const handleChangeDrillColor = useCallback(
     (color: PlayerColor) => {
       setDrillColor(color);
       setOutOfBook(null);
-      setLoadedMasterGame(null);
       onSetOrientation(color === 'b' ? 'black' : 'white');
-      onResetBoard();
-      prevMoveCountRef.current = 0;
+      if (subMode === 'drill') {
+        clearAutoPlayTimers();
+        clearDrillTimer();
+        setLoadedMasterGame(null);
+        setMasterGameMoves([]);
+        onResetBoard();
+        prevMoveCountRef.current = 0;
+      }
     },
-    [onResetBoard, onSetOrientation],
+    [clearAutoPlayTimers, clearDrillTimer, onResetBoard, onSetOrientation, subMode],
   );
 
   const handleRefresh = useCallback(() => {
@@ -207,14 +378,17 @@ export function useOpeningExplorer({
   }, [viewedFen, db, timeRange]);
 
   const handleResetLine = useCallback(() => {
+    clearAutoPlayTimers();
+    clearDrillTimer();
     setOutOfBook(null);
     setLoadedMasterGame(null);
+    setMasterGameMoves([]);
     prevMoveCountRef.current = 0;
     onResetBoard();
     if (subMode === 'drill') {
       onSetOrientation(drillColor === 'b' ? 'black' : 'white');
     }
-  }, [onResetBoard, onSetOrientation, subMode, drillColor]);
+  }, [clearAutoPlayTimers, clearDrillTimer, onResetBoard, onSetOrientation, subMode, drillColor]);
 
   const handleRetryOutOfBook = useCallback(() => {
     setOutOfBook(null);
@@ -223,16 +397,29 @@ export function useOpeningExplorer({
 
   const handleLoadMasterGame = useCallback(
     async (game: OpeningGameRef) => {
+      clearAutoPlayTimers();
+      clearDrillTimer();
       setIsLoadingGame(true);
       setMasterGameError(null);
       setOutOfBook(null);
+      setSubMode('explore');
       try {
         const pgn = await fetchMasterGamePgn(game.id);
+        let parsedSans: string[] = [];
+        try {
+          const parser = new Chess();
+          parser.loadPgn(pgn);
+          parsedSans = parser.history();
+        } catch {
+          parsedSans = [];
+        }
+        setMasterGameMoves(parsedSans);
         setLoadedMasterGame({
           id: game.id,
           title: `${game.white.name} vs ${game.black.name} (${game.year})`,
           pgn,
         });
+        prevMoveCountRef.current = parsedSans.length;
         onLoadPgn(pgn);
       } catch (err) {
         setMasterGameError(
@@ -242,13 +429,23 @@ export function useOpeningExplorer({
         setIsLoadingGame(false);
       }
     },
-    [onLoadPgn],
+    [clearAutoPlayTimers, clearDrillTimer, onLoadPgn],
   );
 
   const handleClearMasterGame = useCallback(() => {
     setLoadedMasterGame(null);
+    setMasterGameMoves([]);
     setMasterGameError(null);
   }, []);
+
+  const isTargetLineComplete = Boolean(
+    isActive &&
+      subMode === 'drill' &&
+      targetLine &&
+      targetLine.moves.length > 0 &&
+      moves.length >= targetLine.moves.length &&
+      !outOfBook,
+  );
 
   // Top 3 move arrows for Explore mode
   const topArrows: Arrow[] = useMemo(() => {
@@ -262,6 +459,16 @@ export function useOpeningExplorer({
     }));
   }, [isActive, subMode, loadedMasterGame, data]);
 
+  const isBookMove = useMemo(() => {
+    if (!isActive || viewPly === 0 || outOfBook) return false;
+    if (loadedMasterGame) return true;
+    const viewedMove = moves[viewPly - 1];
+    if (targetLine && viewPly <= targetLine.moves.length && viewedMove?.san === targetLine.moves[viewPly - 1]) {
+      return true;
+    }
+    return Boolean(data && (data.white + data.draws + data.black > 0 || data.moves.length > 0));
+  }, [isActive, viewPly, outOfBook, loadedMasterGame, moves, targetLine, data]);
+
   return {
     db,
     setDb,
@@ -271,6 +478,8 @@ export function useOpeningExplorer({
     setSubMode: handleChangeSubMode,
     targetLine,
     setTargetLine,
+    selectOpeningLine,
+    isTargetLineComplete,
     drillColor,
     setDrillColor: handleChangeDrillColor,
     data,
@@ -285,7 +494,7 @@ export function useOpeningExplorer({
     resetLine: handleResetLine,
     retryOutOfBook: handleRetryOutOfBook,
     dismissOutOfBook: () => setOutOfBook(null),
-    isBookMove: Boolean(isActive && moves.length > 0 && !outOfBook && ((data && (data.white + data.draws + data.black > 0 || data.moves.length > 0)) || loadedMasterGame)),
+    isBookMove,
     loadMasterGame: handleLoadMasterGame,
     clearMasterGame: handleClearMasterGame,
   };

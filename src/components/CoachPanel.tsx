@@ -94,6 +94,9 @@ export function CoachPanel({
   onSendQuestion,
   onCloseDrawer,
   onUndoBlunder,
+  onPlayOpening,
+  onSelectOpening,
+  onPlayLine,
 }: CoachPanelProps) {
   const [question, setQuestion] = useState('');
   const [activePrompt, setActivePrompt] = useState<string | null>(null);
